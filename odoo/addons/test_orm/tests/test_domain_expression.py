@@ -1422,11 +1422,11 @@ class TestExpression(SavepointCaseWithUserDemo, TransactionExpressionCase):
     def test_filtered_domain_any_bypass_access(self):
         Partner = self.env['res.partner'].with_user(self.env.ref('base.user_admin'))
         private_child = self.partners.child_ids[0]
-        self.env['ir.rule'].search([]).unlink()
-        self.env['ir.rule'].create([{
+        self.env['ir.access'].search([]).unlink()
+        self.env['ir.access'].create([{
             'name': 'partners rule',
             'model_id': self.env['ir.model']._get('res.partner').id,
-            'domain_force': str([('id', '!=', private_child.id)]),
+            'domain': str([('id', '!=', private_child.id)]),
         }])
 
         domain = Domain('child_ids', 'any!', Domain('name', '=', private_child.name))
@@ -1811,15 +1811,15 @@ class TestQueries(TransactionCase):
         PartnerCateg = self.env['res.partner.category']
 
         model_id = self.env['ir.model']._get('res.partner.category').id
-        self.env['ir.rule'].search([('model_id', '=', model_id)]).unlink()
-        self.env['ir.rule'].create([{
+        self.env['ir.access'].search([('model_id', '=', model_id)]).unlink()
+        self.env['ir.access'].create([{
             'name': 'categ childs rule',
             'model_id': model_id,
-            'domain_force': str([('child_ids', 'not any', [('name', 'ilike', 'private')])]),
+            'domain': str([('child_ids', 'not any', [('name', 'ilike', 'private')])]),
         }, {
             'name': 'categ rule',
             'model_id': model_id,
-            'domain_force': str([('parent_id.name', 'ilike', 'public')]),
+            'domain': str([('parent_id.name', 'ilike', 'public')]),
         }])
 
         pub_active, pub_inactive, pri_active, pri_inactive = PartnerCateg.create([
@@ -1881,15 +1881,15 @@ class TestQueries(TransactionCase):
 
     def test_access_rules_active_test_neg(self):
         Model = self.env['res.partner'].with_user(self.env.ref('base.user_admin'))
-        self.env['ir.rule'].search([]).unlink()
-        self.env['ir.rule'].create([{
+        self.env['ir.access'].search([]).unlink()
+        self.env['ir.access'].create([{
             'name': 'partner users rule',
             'model_id': self.env['ir.model']._get('res.partner').id,
-            'domain_force': str(['!', ('user_ids.login', 'not like', '%@%')]),
+            'domain': str(['!', ('user_ids.login', 'not like', '%@%')]),
         }, {
             'name': 'partners rule',
             'model_id': self.env['ir.model']._get('res.partner').id,
-            'domain_force': str(['!', ('write_uid.login', '!=', 'John')]),
+            'domain': str(['!', ('write_uid.login', '!=', 'John')]),
         }])
         Model.search([])
 
