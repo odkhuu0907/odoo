@@ -311,6 +311,8 @@ class TestAPIKeys(common.HttpCase):
         in_ten_minutes = datetime.datetime.now() + datetime.timedelta(minutes=10)
         in_twenty_minutes = datetime.datetime.now() + datetime.timedelta(minutes=20)
 
+        env.transaction.flush_signaling()  # flush ICP change
+
         # an API key can be used to create a new one
         key2 = model.dispatch('execute_kw', [
             self.env.cr.dbname, self._user.id, key,

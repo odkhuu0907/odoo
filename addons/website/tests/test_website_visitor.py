@@ -150,6 +150,7 @@ class WebsiteVisitorTestsCommon(MockVisitor, HttpCaseWithUserDemo):
         inactive_visitor_ids = inactive_visitors.ids
         active_visitor_ids = active_visitors.ids
 
+        self.env.transaction.flush_signaling()  # flush ICP change
         self.env.ref('website.website_visitor_cron').method_direct_trigger()
         if inactive_visitor_ids:
             # all inactive visitors should be deleted

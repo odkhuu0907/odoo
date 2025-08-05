@@ -147,6 +147,7 @@ class TestEventMailSchedule(TestEventMailCommon):
         batch_size, cron_limit = 5, 20
         self.env["ir.config_parameter"].sudo().set_int("mail.batch_size", batch_size)
         self.env["ir.config_parameter"].sudo().set_int("mail.render.cron.limit", cron_limit)
+        self.env.transaction.flush_signaling()
 
         # launch before event schedulers -> all communications are sent
         current_now = self.event_date_begin - timedelta(days=1)
