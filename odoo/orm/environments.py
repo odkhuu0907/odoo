@@ -764,7 +764,14 @@ class Transaction:
         """ Context for committing the connection. """
         assert not self._state_stack, "Pending savepoints not released, cannot commit!"
         yield
-        self.clear()
+        closing = False  # no need to reset if we are closing
+        for env in self.envs:
+            closing = env.cr._closing
+            break
+        if closing:
+            self.clear()
+        else:
+            self.reset()
 
     @contextmanager
     def rollbacking(self):
@@ -792,7 +799,12 @@ class Transaction:
         if self._state_stack:
             state = self._state_stack[-1]
             self.default_env = state.default_env
-        if self.registry.registry_sequence != self._registry_sequence:
+
+        closing = False  # no need to reset if we are closing
+        for env in self.envs:
+            closing = env.cr._closing
+            break
+        if not closing and self.registry.registry_sequence != self._registry_sequence:
             # registry changed, reset the transaction
             self.reset()
             return
