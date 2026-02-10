@@ -24,12 +24,12 @@
     </record>
 
 <data noupdate="1">
-    <record id="base.res_partner_bank_rule_user" model="ir.rule">
-        <field name="domain_force">[('partner_id.employee_ids', '=', False)]</field>
+    <record id="base.res_partner_bank_rule_user" model="ir.access">
+        <field name="domain">[('partner_id.employee_ids', '=', False)]</field>
     </record>
 
-    <record id="base.res_partner_bank_rule_partner_manager" model="ir.rule">
-        <field name="domain_force">[('partner_id.employee_ids', '=', False)]</field>
+    <record id="base.res_partner_bank_rule_partner_manager" model="ir.access">
+        <field name="domain">[('partner_id.employee_ids', '=', False)]</field>
     </record>
 
     </data>

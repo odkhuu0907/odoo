@@ -8,5 +8,7 @@ from . import report
 
 def uninstall_hook(env):
     # put the rules back to their original domain (TRUE)
-    env.ref('base.res_partner_bank_rule_user').domain_force = False
-    env.ref('base.res_partner_bank_rule_partner_manager').domain_force = False
+    if access := env.ref('base.res_partner_bank_rule_user', raise_if_not_found=False):
+        access.domain = False
+    if access := env.ref('base.res_partner_bank_rule_partner_manager', raise_if_not_found=False):
+        access.domain = False
