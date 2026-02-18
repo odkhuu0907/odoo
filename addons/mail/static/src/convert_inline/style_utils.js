@@ -1,5 +1,3 @@
-import { parseSelector } from "@mail/convert_inline/css_parsers";
-
 /**
  * @param {string} propertyName shorthand property e.g. "border"
  * @param {Array<Array<string>>} suffixArrays e.g. [["top", "right"], ["width", "color"]]
@@ -22,17 +20,4 @@ export function generateLonghands(propertyName, suffixArrays = []) {
         );
     }
     return result;
-}
-
-export function splitSelectorList(selector) {
-    try {
-        if (selector.indexOf(",") === -1) {
-            return [selector].filter(Boolean);
-        }
-        return parseSelector(selector)
-            .map((complexSelector) => complexSelector.selector)
-            .filter(Boolean);
-    } catch {
-        return [];
-    }
 }

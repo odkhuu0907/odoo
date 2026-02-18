@@ -19,9 +19,34 @@ export class Plugin {
 
         this._cleanups = [];
         this.isDestroyed = false;
+
+        this.defineShortHands();
     }
 
     setup() {}
+
+    defineShortHands() {
+        const shortHands = new Map();
+        const reservedKeys = new Set();
+        for (const key of Object.getOwnPropertyNames(Object.getPrototypeOf(this))) {
+            reservedKeys.add(key);
+        }
+        for (const sharedFunctions of Object.values(this.dependencies)) {
+            for (const [functionName, functionObject] of Object.entries(sharedFunctions)) {
+                if (!reservedKeys.has(functionName)) {
+                    reservedKeys.add(functionName);
+                    shortHands.set(functionName, functionObject);
+                } else {
+                    // TODO EGGMAIL: remove (or display only in dev mode?)
+                    console.warn("overlap", functionName);
+                    shortHands.delete(functionName);
+                }
+            }
+        }
+        for (const [functionName, functionObject] of shortHands.entries()) {
+            this[functionName] = functionObject;
+        }
+    }
 
     destroy() {
         for (const cleanup of this._cleanups) {
