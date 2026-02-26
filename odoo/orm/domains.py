@@ -1380,6 +1380,12 @@ def _optimize_any_domain_at_level(level: OptimizationLevel, condition, model):
         comodel = model.env[field.comodel_name]
     except KeyError:
         condition._raise("Cannot determine the comodel relation")
+    if isinstance(search_domain := model.env.context.get('search_domain'), Domain):
+        comodel_domain = Domain.OR(c.value for c in search_domain.iter_conditions() if c.field_expr == condition.field_expr and isinstance(c.value, Domain))
+        if comodel_domain.is_false():
+            # we don't know the condition, accept all
+            comodel_domain = Domain.TRUE
+        comodel = comodel.with_context(search_domain=comodel_domain)
     domain = domain._optimize(comodel, level)
     # const if the domain is empty, the result is a constant
     # if the domain is True, we keep it as is
