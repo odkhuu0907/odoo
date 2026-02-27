@@ -167,7 +167,7 @@ class ChatbotScriptStep(models.Model):
         :returns: a dict containing the customer values."""
 
         partner = False
-        user_inputs = discuss_channel._chatbot_find_customer_values_in_messages({
+        user_inputs = discuss_channel.sudo()._chatbot_find_customer_values_in_messages({
             'question_email': 'email',
             'question_phone': 'phone',
         })
