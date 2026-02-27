@@ -64,4 +64,5 @@ class TestAccessRights(TestCommonSalePurchaseNoChart):
 
         # try to access the PO lines from the SO, as sale person
         with self.assertRaises(AccessError):
-            sol_service_purchase.with_user(self.user_salesperson).purchase_line_ids.read()
+            self.assertFalse(sol_service_purchase.with_user(self.user_salesperson).purchase_line_ids)
+            sol_service_purchase.sudo().purchase_line_ids.with_user(self.user_salesperson).read()
