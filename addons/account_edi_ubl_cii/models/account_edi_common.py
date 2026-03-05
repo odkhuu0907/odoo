@@ -870,7 +870,8 @@ class AccountEdiCommon(models.AbstractModel):
         lines_values = []
         vehicle = self._import_vehicle(tree, 'move', document_type, record.company_id)
         for line_tree in tree.iterfind(xpath):
-            line_values = self.with_company(record.company_id)._retrieve_invoice_line_vals(record, line_tree, document_type, qty_factor)
+            line_values, line_logs = self.with_company(record.company_id)._retrieve_invoice_line_vals(record, line_tree, document_type, qty_factor)
+            logs += line_logs
             if line_values is None:
                 continue
 
@@ -881,7 +882,7 @@ class AccountEdiCommon(models.AbstractModel):
             if self._need_vehicle_id(document_type):
                 line_values['vehicle_id'] = vehicle or self._import_vehicle(line_tree, 'line', document_type, record.company_id)
             lines_values.append(line_values)
-            lines_values += self._retrieve_line_charges(record, line_values, line_values['tax_ids'])
+            lines_values += self._retrieve_line_allowance_charges(record, line_values, line_values['tax_ids'])
         return lines_values, logs
 
     def _import_rounding_amount(self, invoice, tree, xpath, document_type=False, qty_factor=1):
@@ -921,6 +922,7 @@ class AccountEdiCommon(models.AbstractModel):
 
     def _retrieve_invoice_line_vals(self, record, tree, document_type=False, qty_factor=1):
         # Start and End date (enterprise fields)
+        logs = []
         xpath_dict = self._get_invoice_line_xpaths(document_type, qty_factor)
         deferred_values = {}
         start_date = end_date = None
@@ -935,17 +937,18 @@ class AccountEdiCommon(models.AbstractModel):
                 'deferred_end_date': end_date,
             }
 
-        line_vals = self._retrieve_line_vals(record, tree, document_type, qty_factor)
+        line_vals, line_logs = self._retrieve_line_vals(record, tree, document_type, qty_factor)
+        logs += line_logs
         if not line_vals.get('price_subtotal'):
-            return None
+            return None, logs
 
         return {
             **line_vals,
             **deferred_values,
-        }
+        }, logs
 
     @api.model
-    def _retrieve_rebate_val(self, tree, xpath_dict, quantity):
+    def _retrieve_rebate_val(self, record, tree, xpath_dict, quantity):
         # Discount. /!\ as no percent discount can be set on a line, need to infer the percentage
         # from the amount of the actual amount of the discount (the allowance charge)
         rebate = 0
@@ -959,24 +962,67 @@ class AccountEdiCommon(models.AbstractModel):
         return rebate
 
     @api.model
-    def _retrieve_charge_allowance_vals(self, tree, xpath_dict, quantity):
-        charges = []
+    def _retrieve_allowance_charge_vals(self, record, tree, xpath_dict, quantity):
+        """Retrieves AllowanceCharge nodes of an invoice line and build dictionaries
+        with the relevant details for each allowance/charge.
+        """
+
+        def _is_allowance_charge_node_valid():
+            """
+            Check mandatory structural requirements for an AllowanceCharge node.
+            If any of these are failing, the node is considered erroneous and
+            will be ignored.
+
+            References:
+                - PEPPOL-EN16931-R043 for charge_indicator
+                - BR-41, BR-43 for reason/reason_code
+                - BR-42, BR-44 for amount
+            """
+            has_valid_charge_indicator = charge_indicator in ('true', 'false')
+            has_reason = bool(reason_code or reason)
+            has_amount = bool(amount)
+
+            return has_reason and has_valid_charge_indicator and has_amount
+
+        logs = []
+        allowance_charge_vals = []
         discount_amount = 0
+        has_invalid_nodes = False
         for allowance_charge_node in tree.iterfind(xpath_dict['allowance_charge']):
-            charge_indicator = allowance_charge_node.findtext(xpath_dict['allowance_charge_indicator'])
-            amount = float(allowance_charge_node.findtext(xpath_dict['allowance_charge_amount'], default='0'))
+            charge_indicator = allowance_charge_node.findtext(xpath_dict['allowance_charge_indicator'], default='').lower()
+            amount = allowance_charge_node.findtext(xpath_dict['allowance_charge_amount'])
+            percent = allowance_charge_node.findtext(xpath_dict['allowance_charge_percent'])
             reason_code = allowance_charge_node.findtext(xpath_dict['allowance_charge_reason_code'], default='')
             reason = allowance_charge_node.findtext(xpath_dict['allowance_charge_reason'], default='')
-            if charge_indicator.lower() == 'true':
-                charges.append({
-                    'amount': amount,
+
+            if _is_allowance_charge_node_valid():
+                # Handle Allowance/Charge Taxes: when exporting from Odoo, we use the allowance_charge node
+                vals = {
+                    'charge_indicator': charge_indicator,
+                    'amount': float(amount),
                     'line_quantity': quantity,
-                    'reason': reason,
                     'reason_code': reason_code,
-                })
+                    'reason': reason,
+                    'percent': float(percent) if percent else None
+                }
+
+                # We check if there is a tax present with line_discount configuration,
+                # if not then we consider it as a line_discount.
+                # To be kept in sync with reason_code and reason defined in `_ubl_get_line_allowance_charge_discount_node`
+                if (
+                    (reason_code in ('95', 'ADK') or reason == 'Discount')
+                    and not self._retrieve_allowance_charge_tax(record.company_id, vals)
+                ):
+                    discount_amount += float(amount)
+                    continue
+
+                allowance_charge_vals.append(vals)
             else:
-                discount_amount += amount
-        return discount_amount, charges
+                has_invalid_nodes = True
+
+        if has_invalid_nodes:
+            logs.append(self.env._("Some line-level allowance/charge nodes were invalid and were skipped during import."))
+        return discount_amount, allowance_charge_vals, logs
 
     def _retrieve_line_vals(self, record, tree, document_type=False, qty_factor=1):
         """
@@ -1018,6 +1064,7 @@ class AccountEdiCommon(models.AbstractModel):
         must be rounded to two decimals, and the allowance/charge amounts are also rounded separately."
         It is not possible to do it in Odoo.
         """
+        logs = []
         xpath_dict = self._get_line_xpaths(document_type, qty_factor)
         # basis_qty (optional)
         basis_qty = float(self._find_value(xpath_dict['basis_qty'], tree) or 1) or 1.0
@@ -1063,14 +1110,16 @@ class AccountEdiCommon(models.AbstractModel):
         quantity = delivered_qty * qty_factor
 
         # rebate (optional)
-        rebate = self._retrieve_rebate_val(tree, xpath_dict, quantity)
+        rebate = self._retrieve_rebate_val(record, tree, xpath_dict, quantity)
 
         # Charges are collected (they are used to create new lines), Allowances are transformed into discounts
-        discount_amount, charges = self._retrieve_charge_allowance_vals(tree, xpath_dict, quantity)
+        discount_amount, allowance_charge_vals, allowance_charge_logs = self._retrieve_allowance_charge_vals(record, tree, xpath_dict, quantity)
+        logs += allowance_charge_logs
 
         # price_unit
-        charge_amount = sum(d['amount'] for d in charges)
-        allow_charge_amount = discount_amount - charge_amount
+        charge_amount = sum(d['amount'] for d in allowance_charge_vals if d['charge_indicator'] == 'true')
+        allowance_amount = sum(d['amount'] for d in allowance_charge_vals if d['charge_indicator'] == 'false')
+        allow_charge_amount = discount_amount + allowance_amount - charge_amount
         if gross_price_unit is not None:
             price_unit = gross_price_unit / basis_qty
         elif net_price_unit is not None:
@@ -1084,7 +1133,7 @@ class AccountEdiCommon(models.AbstractModel):
         discount = 0
         currency = self.env.company.currency_id
         if not float_is_zero(delivered_qty * price_unit, currency.decimal_places) and price_subtotal is not None:
-            inferred_discount = 100 * (1 - (price_subtotal - charge_amount) / currency.round(delivered_qty * price_unit))
+            inferred_discount = 100 * (1 - (price_subtotal + allowance_amount - charge_amount) / currency.round(delivered_qty * price_unit))
             discount = inferred_discount if not float_is_zero(inferred_discount, currency.decimal_places) else 0.0
 
         # Sometimes, the xml received is very bad; e.g.:
@@ -1111,9 +1160,9 @@ class AccountEdiCommon(models.AbstractModel):
             'quantity': quantity,
             'discount': discount,
             'tax_nodes': self._get_tax_nodes(tree),  # see `_retrieve_taxes`
-            'charges': charges,  # see `_retrieve_line_charges`
+            'allowance_charge_vals': allowance_charge_vals,  # see `_retrieve_line_allowance_charges`
             'price_subtotal': price_subtotal,
-        }
+        }, logs
 
     def _import_product(self, partner, **product_vals):
         return self.env['product.product']._retrieve_product(**product_vals)
@@ -1174,24 +1223,57 @@ class AccountEdiCommon(models.AbstractModel):
     def _need_vehicle_id(self, document_type):
         return document_type == 'in_invoice' and 'fleet.vehicle' in self.env
 
-    def _retrieve_fixed_tax(self, company_id, fixed_tax_vals):
-        """ Retrieve the fixed tax at import, iteratively search for a tax:
-        1. not price_include matching the name and the amount
-        2. not price_include matching the amount
-        3. price_include matching the name and the amount
-        4. price_include matching the amount
+    def _retrieve_allowance_charge_tax(self, company_id, allowance_charge_tax_vals):
+        """Retrieve the Allowance/Charge tax at import using following approach:
+
+        - If reason_code is provided:
+        1. not price_include: reason_code + reason (if available), then reason_code only
+        2. price_include: reason_code + reason (if available), then reason_code only
+
+        - If reason_code is not provided:
+        3. not price_include: reason only
+        4. price_include: reason only
         """
+
+        # Normalize fixed tax amount by line quantity.
+        # Example: fixed tax = 1, qty = 2 → AllowanceCharge amount = 2 → per-unit = 1
+        qty = allowance_charge_tax_vals.get('line_quantity') or 1
+        amount = (
+            allowance_charge_tax_vals['percent']
+            if allowance_charge_tax_vals.get('percent')
+            else (allowance_charge_tax_vals['amount'] / qty)
+        )
+        reason_code = allowance_charge_tax_vals.get('reason_code')
+        reason = allowance_charge_tax_vals.get('reason')
+        is_charge = allowance_charge_tax_vals['charge_indicator'] == 'true'
+        type_str = 'charge' if is_charge else 'allowance'
         base_domain = [
             *self.env['account.journal']._check_company_domain(company_id),
-            ('amount_type', '=', 'fixed'),
-            ('amount', '=', fixed_tax_vals['amount']),
+            ('ubl_cii_type', '=', 'allowance_charge'),
+            ('amount', '=', amount * (1 if is_charge else -1)),
+            ('include_base_amount', '=', True),
         ]
-        for price_include in (False, True):
-            for name in (fixed_tax_vals['reason'], False):
-                domain = base_domain + [('price_include', '=', price_include)]
-                if name:
-                    domain.append(('name', '=', name))
-                tax = self.env['account.tax'].search(domain, limit=1)
+        domains = []
+
+        if reason_code:
+            if reason:
+                domains.append(base_domain + [
+                    (f'ubl_cii_{type_str}_reason_code', '=', reason_code),
+                    ('ubl_cii_allowance_charge_reason', '=', reason),
+                ])
+            domains.append(base_domain + [
+                (f'ubl_cii_{type_str}_reason_code', '=', reason_code),
+            ])
+        else:
+            # At least one of `reason` or `reason_code` is always set (see `_retrieve_allowance_charge_vals`).
+            domains.append(base_domain + [
+                ('ubl_cii_allowance_charge_reason', '=', reason),
+            ])
+
+        for domain in domains:
+            for price_include in (False, True):
+                tax_domain = domain + [('price_include', '=', price_include)]
+                tax = self.env['account.tax'].search(tax_domain, limit=1)
                 if tax:
                     return tax
         return self.env['account.tax']
@@ -1214,6 +1296,7 @@ class AccountEdiCommon(models.AbstractModel):
                 ('amount_type', '=', 'percent'),
                 ('type_tax_use', '=', tax_type),
                 ('amount', '=', amount),
+                ('ubl_cii_type', '=', 'tax'),  # to avoid matching allowance_charge taxes when looking for line taxes
             ]
             tax = self.env['account.tax']
             if hasattr(record, '_get_specific_tax'):
@@ -1246,32 +1329,29 @@ class AccountEdiCommon(models.AbstractModel):
                     line_values['price_unit'] *= (1 + tax.amount / 100)
         return taxes, logs
 
-    def _retrieve_line_charges(self, record, line_values, taxes):
+    def _retrieve_line_allowance_charges(self, record, line_values, taxes):
         """
-        Handle the charges on the document line at import.
+        Handle the allowance/charges on the invoice line at import.
 
-        For each charge on the line, it creates a new aml.
-        Special case: if the ReasonCode == 'AEO', there is a high chance the xml was produced by Odoo and the
-        corresponding line had a fixed tax, so it first tries to find a matching fixed tax to apply to the current aml.
+        If an allowance/charge matches a configured tax, the tax is applied to the line.
+        Otherwise, a new aml is created to represent the allowance/charge.
         """
-        charges_vals = []
-        for charge in line_values.pop('charges'):
-            if charge['reason_code'] == 'AEO':
-                # a 1 eur fixed tax on a line with quantity=2 will yield an AllowanceCharge with amount = 2
-                charge_copy = charge.copy()
-                charge_copy['amount'] /= charge_copy['line_quantity']
-                if tax := self._retrieve_fixed_tax(record.company_id, charge_copy):
-                    taxes.append(tax.id)
-                    if tax.price_include:
-                        line_values['price_unit'] += tax.amount
-                    continue
-            charges_vals.append([
-                charge['reason_code'] + " " + charge['reason'],
-                1,
-                charge['amount'],
-                taxes,
-            ])
-        return record._get_line_vals_list(charges_vals)
+        line_vals = []
+        new_line_taxes = taxes.copy()
+        for val in line_values.pop('allowance_charge_vals'):
+            if tax := self._retrieve_allowance_charge_tax(record.company_id, val):
+                taxes.append(tax.id)
+                if tax.price_include:
+                    line_values['price_unit'] += tax.amount
+            else:
+                sign = 1 if val['charge_indicator'] == 'true' else -1
+                line_vals.append([
+                    val['reason_code'] + " " + val['reason'],
+                    1,
+                    sign * val['amount'],
+                    new_line_taxes,
+                ])
+        return record._get_line_vals_list(line_vals)
 
     def _get_document_allowance_charge_xpaths(self):
         # OVERRIDE
