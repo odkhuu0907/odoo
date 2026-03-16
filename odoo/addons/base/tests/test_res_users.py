@@ -10,6 +10,7 @@ from odoo.exceptions import UserError, ValidationError
 from odoo.service import security
 from odoo.tests.common import Form, TransactionCase, new_test_user, tagged, HttpCase, users
 from odoo.tools import mute_logger
+from odoo import Command
 
 
 class TestUsers(TransactionCase):
@@ -485,6 +486,51 @@ class TestUsersGroupWarning(TransactionCase):
                 cls.group_timesheets_administrator |
                 cls.group_field_service_administrator).ids,
         })
+
+    def test_in_group_inherit_view_access_restriction(self):
+        """Ensure that groups can only be assigned non-inherited
+        views, Inherited views should not be linked to groups 
+        and must raise a validation error."""
+        View = self.env['ir.ui.view']
+        group = self.group_sales_user
+        normal_view = View.create({
+            'name': 'Test Base View',
+            'type': 'form',
+            'model': 'res.partner',
+            'arch': '<form><field name="name"/></form>',
+        })
+        inherited_view = View.create({
+            'name': 'Inherited View',
+            'type': 'form',
+            'model': 'res.partner',
+            'inherit_id': normal_view.id,
+            'mode': 'extension',
+            'arch': '''
+                <xpath expr="//field[@name='name']" position="after">
+                    <field name="email"/>
+                </xpath>
+            ''',
+        })
+
+        # Case 1: inherited view should fail
+        with self.assertRaises(ValidationError):
+            group.write({
+                'view_access': [Command.link(inherited_view.id)]
+            })
+
+        # Case 2: normal view should pass
+        group.write({
+            'view_access': [Command.link(normal_view.id)]
+        })
+
+        # Case 3: mixed views should fail
+        with self.assertRaises(ValidationError):
+            group.write({
+                'view_access': [
+                    Command.link(normal_view.id),
+                    Command.link(inherited_view.id),
+                ]
+            })
 
 
     def test_user_group_empty_group_warning(self):
