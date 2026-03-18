@@ -441,7 +441,7 @@ class MailActivity(models.Model):
                 if doc_operation == 'read':
                     comodel_rule = Domain.TRUE  # covered by the search below
                 else:
-                    comodel_rule = self.env['ir.rule']._compute_domain(comodel._name, doc_operation)
+                    comodel_rule = comodel._access_domain(doc_operation)
                 comodel_domain |= (domain_operation & comodel_rule)
             if comodel_res_ids is not None:
                 comodel_domain &= Domain('id', 'in', comodel_res_ids)
