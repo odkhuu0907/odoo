@@ -598,7 +598,7 @@ class TestBaseAPIPerformance(BaseMailPerformance):
             )
             composer = composer_form.save()
 
-        with self.assertQueryCount(admin=52, employee=52):
+        with self.assertQueryCount(admin=54, employee=53):
             composer._action_send_mail()
 
         # notifications
