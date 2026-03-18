@@ -113,10 +113,14 @@ export class KanbanMany2ManyTagsAvatarField extends Many2ManyTagsAvatarField {
 
     setup() {
         super.setup();
-        this.popover = usePopover(Many2ManyTagsAvatarFieldPopover, {
+        this.popover = usePopover(this.popoverClass, {
             popoverClass: "o_m2m_tags_avatar_field_popover",
             closeOnClickAway: (target) => !target.closest(".modal"),
         });
+    }
+
+    get popoverClass() {
+        return Many2ManyTagsAvatarFieldPopover;
     }
 
     get canDisplayQuickAssignAvatar() {
