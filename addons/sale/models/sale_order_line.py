@@ -1869,6 +1869,7 @@ class SaleOrderLine(models.Model):
     # For `sale_management`, to control optional products on portal
     def _can_be_edited_on_portal(self):
         self.ensure_one()
+<<<<<<< 70eba7cf54cd7d0a7d2d608061a11d174589af59
         return self.order_id._can_be_edited_on_portal() and not self.combo_item_id
 
     def _get_rounding(self):
@@ -1896,3 +1897,12 @@ class SaleOrderLine(models.Model):
             and self.product_id.invoice_policy == 'delivery'
             and self.product_id.expense_policy != 'no'
         )
+||||||| ba5039eb05d8f15aa1e42d804b0b22ff7c28bd6f
+        return self.order_id._can_be_edited_on_portal() and not self.combo_item_id
+=======
+        return (
+            self.order_id._can_be_edited_on_portal()
+            and not self.combo_item_id
+            and self.product_id != self.company_id.sale_discount_product_id
+        )
+>>>>>>> 18fa31fa69daacdaea313717e9240b136a1bf37a
