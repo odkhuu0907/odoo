@@ -30,7 +30,7 @@
         <video_size_option selector=".media_iframe_video"/>
         <mass_mailing_image_tool_option selector="img" exclude="[data-oe-type='image'] > img"/>
         <font_awesome_option
-            template="mass_mailing.FontAwesomeOption"
+            template="mass_mailing.MassMailingFontAwesomeOption"
             selector="span.fa, i.fa"/>
         <image_and_fa_option
             template="mass_mailing.ImageAndFaOption"
