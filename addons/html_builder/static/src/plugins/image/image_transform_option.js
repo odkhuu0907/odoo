@@ -1,7 +1,7 @@
 import { BaseOptionComponent } from "@html_builder/core/base_option_component";
-import { useImageTransform } from "@html_editor/main/media/image_transform_button";
 import { onWillDestroy } from "@odoo/owl";
 import { registry } from "@web/core/registry";
+import { useImageTransform } from "@html_builder/utils/hooks";
 
 export class ImageTransformOption extends BaseOptionComponent {
     static template = "website.ImageTransformOption";
