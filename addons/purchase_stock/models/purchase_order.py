@@ -248,7 +248,12 @@ class PurchaseOrder(models.Model):
             if self.dest_address_id:
                 return self.dest_address_id.property_stock_customer
             return self.picking_type_id.default_location_dest_id
-        return self.picking_type_id.warehouse_id.lot_stock_id
+        res = self.picking_type_id.warehouse_id.lot_stock_id
+        default_dest = self.picking_type_id.default_location_dest_id
+        if default_dest:
+            if not res or default_dest.parent_path.startswith(res.parent_path):
+                return default_dest
+        return res
 
     @api.model
     def _get_picking_type(self, company_id):
