@@ -2,6 +2,7 @@ import {
     click,
     contains,
     defineMailModels,
+    insertText,
     listenStoreFetch,
     openDiscuss,
     start,
@@ -256,6 +257,30 @@ test("Channel member count update after user left", async () => {
         getService("orm").call("discuss.channel", "action_unfollow", [channelId])
     );
     await contains(".o-discuss-ChannelMember", { count: 1 });
+});
+
+test("searching members filters results correctly", async () => {
+    const pyEnv = await startServer();
+    const [partnerId1, partnerId2] = pyEnv["res.partner"].create([
+        { name: "Alice" },
+        { name: "Bob" },
+    ]);
+    const channelId = pyEnv["discuss.channel"].create({
+        name: "TestChannel",
+        channel_member_ids: [
+            Command.create({ partner_id: serverState.partnerId }),
+            Command.create({ partner_id: partnerId1 }),
+            Command.create({ partner_id: partnerId2 }),
+        ],
+        channel_type: "channel",
+    });
+    await start();
+    await openDiscuss(channelId);
+    await contains(".o-discuss-ChannelMemberList");
+    await contains(".o-discuss-ChannelMember", { count: 3 });
+    await insertText("input[placeholder='Search members...']", "Alice");
+    await contains(".o-discuss-ChannelMember", { count: 1 });
+    await contains(".o-discuss-ChannelMember:text('Alice')");
 });
 
 test("Members are partitioned by online/offline", async () => {
