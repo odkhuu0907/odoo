@@ -1,4 +1,5 @@
 import { describe, test } from "@odoo/hoot";
+import { animationFrame } from "@odoo/hoot-mock";
 import {
     contains,
     insertText,
@@ -36,7 +37,7 @@ test("Suggestions are shown after delimiter was used in text (:)", async () => {
     await contains(".o-mail-Composer-suggestion strong", { text: "hello" });
 });
 
-test("Cannot mention other channels in a livechat", async () => {
+test("Cannot mention other channels or partners in a livechat", async () => {
     const pyEnv = await startServer();
     const [channelId] = pyEnv["discuss.channel"].create([
         {
@@ -53,8 +54,14 @@ test("Cannot mention other channels in a livechat", async () => {
             name: "Link and Zelda",
         },
     ]);
-    await start();
+    await start({ authenticateAs: false });
     await openDiscuss(channelId);
     await insertText(".o-mail-Composer-input", "#");
+    await contains(".o-mail-Composer-suggestion", { count: 0 });
+    await insertText(".o-mail-Composer-input", "@", { replace: true });
+    // Wait for multiple Owl render cycles triggered by composer input and suggestion computation
+    await animationFrame();
+    await animationFrame();
+    await animationFrame();
     await contains(".o-mail-Composer-suggestion", { count: 0 });
 });
