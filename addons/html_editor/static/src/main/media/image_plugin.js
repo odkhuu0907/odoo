@@ -10,6 +10,7 @@ import { READ, withSequence } from "@html_editor/utils/resource";
 import { callbacksForCursorUpdate } from "@html_editor/utils/selection";
 import { closestBlock } from "@html_editor/utils/blocks";
 import { fillEmpty } from "@html_editor/utils/dom";
+import { ImageAlignSelector } from "./image_align_selector";
 
 const IMAGE_PADDING = [
     { name: "None", value: 0 },
@@ -25,6 +26,22 @@ const IMAGE_SIZE = [
     { name: "50%", value: "50%" },
     { name: "25%", value: "25%" },
 ];
+
+const IMAGE_ALIGNMENT = [
+    { icon: "oi-text-inline", value: "", title: _t("Inline") },
+    { icon: "oi-text-wrap", value: "me-1 float-start", title: _t("Wrap text") },
+    { icon: "oi-text-break", value: "d-block", title: _t("Break text") },
+];
+
+const ALL_ALIGNMENT_CLASSES = [];
+const ALIGNMENT_TO_ICON = new Map();
+
+for (const { icon, value } of IMAGE_ALIGNMENT) {
+    ALIGNMENT_TO_ICON.set(value, icon);
+    if (value) {
+        ALL_ALIGNMENT_CLASSES.push(...value.split(" "));
+    }
+}
 
 /**
  * @typedef { Object } ImageShared
@@ -77,6 +94,7 @@ export class ImagePlugin extends Plugin {
         ],
         toolbar_groups: [
             withSequence(23, { id: "image_preview", namespaces: ["image"] }),
+            withSequence(25, { id: "image_alignment", namespaces: ["image"] }),
             withSequence(26, { id: "image_padding", namespaces: ["image"] }),
             withSequence(26, { id: "image_size", namespaces: ["image"] }),
             withSequence(26, { id: "image_modifiers", namespaces: ["image"] }),
@@ -87,6 +105,20 @@ export class ImagePlugin extends Plugin {
                 id: "image_preview",
                 groupId: "image_preview",
                 commandId: "previewImage",
+            },
+            {
+                id: "image_alignment",
+                description: _t("Set image alignment"),
+                groupId: "image_alignment",
+                Component: ImageAlignSelector,
+                props: {
+                    items: IMAGE_ALIGNMENT,
+                    getDisplay: () => this.imageAlignment,
+                    onSelected: (item) => {
+                        this.setImageAlignment(item.value);
+                    },
+                },
+                isAvailable: isHtmlContentSupported,
             },
             {
                 id: "image_padding",
@@ -144,6 +176,7 @@ export class ImagePlugin extends Plugin {
                 this.setSelectionAroundImage(e.target);
             }
         });
+        this.imageAlignment = reactive({ displayIcon: "oi-text-inline" });
         this.addDomListener(this.editable, "pointerup", (e) => {
             if (e.target.tagName === "IMG") {
                 this.setSelectionAroundImage(e.target);
@@ -162,6 +195,40 @@ export class ImagePlugin extends Plugin {
             return "Default";
         }
         return targetedImg.style.width || "Default";
+    }
+
+    /**
+     * @returns {string} icon class
+     */
+    get imageAlignmentIcon() {
+        const targetedImg = this.getTargetedImage();
+        if (!targetedImg) {
+            return "oi-text-inline";
+        }
+        return (
+            IMAGE_ALIGNMENT.find((item) => {
+                const classes = item.value.split(" ").filter(Boolean);
+                return classes.length
+                    ? classes.every((cls) => targetedImg.classList.contains(cls))
+                    : !ALL_ALIGNMENT_CLASSES.some((cls) => targetedImg.classList.contains(cls));
+            })?.icon ?? "oi-text-inline"
+        );
+    }
+
+    /**
+     * @param {string} alignment classes separated by space (e.g. "me-1 float-start")
+     */
+    setImageAlignment(alignment) {
+        const targetedImg = this.getTargetedImage();
+        if (!targetedImg) {
+            return;
+        }
+        targetedImg.classList.remove(...ALL_ALIGNMENT_CLASSES);
+        if (alignment) {
+            targetedImg.classList.add(...alignment.split(" "));
+        }
+        this.imageAlignment.displayIcon = ALIGNMENT_TO_ICON.get(alignment);
+        this.dependencies.history.addStep();
     }
 
     setImagePadding({ size } = {}) {
@@ -266,6 +333,7 @@ export class ImagePlugin extends Plugin {
 
     updateImageParams() {
         this.imageSize.displayName = this.imageSizeName;
+        this.imageAlignment.displayIcon = this.imageAlignmentIcon;
     }
 
     setSelectionAroundImage(img) {
