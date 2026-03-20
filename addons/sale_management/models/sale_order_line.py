@@ -55,7 +55,14 @@ class SaleOrderLine(models.Model):
         :return: created/updated section template values
         """
         self.ensure_one()
-        section_lines = self._get_section_lines()
+        section_lines = self.order_id.order_line.filtered(
+            lambda line: (
+                line.product_type != "combo"
+                and not line.combo_item_id
+                and self._is_line_in_section(line)
+            )
+        )
+
         domain = (
             Domain("name", "=", self.name)
             & Domain("create_uid", "=", self.env.user.id)

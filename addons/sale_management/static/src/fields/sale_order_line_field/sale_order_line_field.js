@@ -263,6 +263,20 @@ patch(SaleOrderLineListRenderer.prototype, {
     },
 
     /**
+     * Disable save as template button only if there are any combo lines in the section
+     */
+    disableSaveAsTemplateButton(record) {
+        const sectionRecords = getSectionRecords(this.props.list, record);
+        return sectionRecords.some((r) => this.isCombo(r) || this.isComboItem(r));
+    },
+
+    getSaveAsTemplateButtonTooltip(record) {
+        return this.disableSaveAsTemplateButton(record)
+            ? _t("You cannot save a section with combo lines as a template")
+            : "";
+    },
+
+    /**
      * Toggles optional state on a section:
      * - Product lines → qty = 0 when set optional, reset to 1 when unset.
      * - Subsections → force hide composition/prices to false.
