@@ -1000,9 +1000,9 @@ class Website(models.Model):
             href = "/shop/checkout"
 
         current_step_sudo = CheckoutStepSudo.browse(self._get_checkout_step_id(href))
-        next_step_sudo = CheckoutStepSudo.browse(self._get_next_checkout_step_id(href))
-        previous_step_sudo = CheckoutStepSudo.browse(self._get_next_checkout_step_id(href))
-        next_href = self._get_next_checkout_step_href(href)
+        next_step_sudo = CheckoutStepSudo.browse(self._get_next_breadcrumb_step_id(href))
+        previous_step_sudo = CheckoutStepSudo.browse(self._get_previous_breadcrumb_step_id(href))
+        next_href = self._get_next_breadcrumb_step_href(href)
 
         return {
             "current_website_checkout_step_href": current_step_sudo.step_href,
@@ -1017,35 +1017,29 @@ class Website(models.Model):
     @tools.ormcache("self.id", "href")
     def _get_checkout_step_id(self, href):
         self.ensure_one()
-        return (
-            self
-            .env["website.checkout.step"]
-            .sudo()
-            ._get_step_by_href(href, additional_domain=Domain("website_id", "=", self.id))
-            .id
-        )
+        return self.env["website.checkout.step"].sudo()._get_step_by_href(href, self).id
 
     @tools.ormcache("self.id", "href")
-    def _get_next_checkout_step_id(self, href):
+    def _get_next_breadcrumb_step_id(self, href):
         current_step_sudo = self._get_checkout_step(href)
         return current_step_sudo._get_next_steps(
-            self._get_breadcrumb_checkout_steps_domain(), limit=1
+            additional_domain=self._get_breadcrumb_checkout_steps_domain(), limit=1
         ).id
 
     @tools.ormcache("self.id", "href")
-    def _get_previous_checkout_step_id(self, href):
+    def _get_previous_breadcrumb_step_id(self, href):
         current_step_sudo = self._get_checkout_step(href)
         return current_step_sudo._get_previous_steps(
-            self._get_breadcrumb_checkout_steps_domain(), limit=1
+            additional_domain=self._get_breadcrumb_checkout_steps_domain(), limit=1
         ).id
 
-    def _get_next_checkout_step_href(self, href):
+    def _get_next_breadcrumb_step_href(self, href):
         # redirect handled by '/shop/address/submit' route when all values are properly filled
         if href == "/shop/address":
             return False
 
         next_step_sudo = (
-            self.env["website.checkout.step"].sudo().browse(self._get_next_checkout_step_id(href))
+            self.env["website.checkout.step"].sudo().browse(self._get_next_breadcrumb_step_id(href))
         )
 
         # try_skip_step option required on /shop/checkout next button

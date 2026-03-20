@@ -21,22 +21,32 @@ class WebsiteCheckoutStep(models.Model):
     show_in_breadcrumb = fields.Boolean()
 
     @api.model
-    def _get_step_by_href(self, href, *, additional_domain=None):
-        domain = Domain("step_href", "=", href)
+    def _get_step_by_href(self, href, website, *, additional_domain=None):
+        domain = Domain([("step_href", "=", href), ("website_id", "in", website.ids)])
         if additional_domain is not None:
             domain &= additional_domain
         return self.search(domain, limit=1)
 
-    def _get_next_steps(self, domain, *, limit: int | None = None):
+    def _get_next_steps(self, *, additional_domain=None, limit: int | None = None):
         """Get the next steps in the checkout flow based on the sequence."""
         self.ensure_one()
-        next_step_domain = Domain("sequence", ">", self.sequence) & domain
+        next_step_domain = Domain([
+            ("sequence", ">", self.sequence),
+            ("website_id", "=", self.website_id.id),
+        ])
+        if additional_domain is not None:
+            next_step_domain &= additional_domain
         return self.search(next_step_domain, order="sequence", limit=limit)
 
-    def _get_previous_steps(self, domain, *, limit: int | None = None):
+    def _get_previous_steps(self, *, additional_domain=None, limit: int | None = None):
         """Get the previous steps in the checkout flow based on the sequence."""
         self.ensure_one()
-        previous_step_domain = Domain("sequence", ">", self.sequence) & domain
+        previous_step_domain = Domain([
+            ("sequence", "<", self.sequence),
+            ("website_id", "=", self.website_id.id),
+        ])
+        if additional_domain is not None:
+            previous_step_domain &= additional_domain
         return self.search(previous_step_domain, order="sequence DESC", limit=limit)
 
     @api.model
@@ -54,16 +64,8 @@ class WebsiteCheckoutStep(models.Model):
         website = kwargs.get("website") or self.env["website"].get_current_website()
         kwargs.setdefault("website", website)
 
-        website_steps_domain = website._get_allowed_checkout_steps_domain()
-        # NOTE VFE: its kinda anoying to have to sudo anytime we access this model. Shouldn't it be
-        # accessible in readonly to public users, if they are published? its also more dangerous,
-        # cause any method on this model will probably be called as sudo, which means that we can do
-        # everything we want here, and we won't be punished by the ORM for security oversights...
-        # I guess we have the same problem with request.cart ^^
-        current_step_sudo = self.sudo()._get_step_by_href(
-            step_href, additional_domain=website_steps_domain
-        )
-        previous_steps_sudo = current_step_sudo._get_previous_steps(website_steps_domain)
+        current_step_sudo = self.sudo()._get_step_by_href(step_href, website)
+        previous_steps_sudo = current_step_sudo._get_previous_steps()
 
         for previous_step_sudo in previous_steps_sudo.sorted("sequence"):
             if redirect := previous_step_sudo._validate_completion(order_sudo, **kwargs):

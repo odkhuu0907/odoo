@@ -808,12 +808,12 @@ class CustomerPortal(Controller):
         if address_type == 'billing':
             # NOTE VFE: kw wasn't fowarded before, however, it should be empty in standard code.
             # not sure about overrides from partners. if unsafe, we remove kw forward
-            required_fields = self.env['res.partner']._get_mandatory_billing_address_fields(
-                country=country, **kw
+            required_fields = self.env["res.partner"]._get_mandatory_billing_address_fields(
+                country, **kw
             )
         else:
-            required_fields = self.env['res.partner']._get_mandatory_delivery_address_fields(
-                country=country, **kw
+            required_fields = self.env["res.partner"]._get_mandatory_delivery_address_fields(
+                country, **kw
             )
         return {
             'fields': address_fields,
