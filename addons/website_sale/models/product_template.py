@@ -5,7 +5,7 @@ from collections import defaultdict
 
 from werkzeug import urls
 
-from odoo import _, api, fields, models
+from odoo import api, fields, models
 from odoo.fields import Domain
 from odoo.http import request
 from odoo.tools import float_is_zero, is_html_empty
@@ -582,16 +582,21 @@ class ProductTemplate(models.Model):
             combination_info["product_tracking_info"] = self._get_google_analytics_data(
                 product, combination_info
             )
-
-        if (
-            product_or_template.type == "combo"
-            and website.show_line_subtotals_tax_selection == "tax_included"
-            and not all(
-                tax.price_include
-                for tax in product_or_template.sudo().combo_ids.combo_item_ids.product_id.taxes_id
-            )
-        ):
-            combination_info["tax_disclaimer"] = _("Taxes calculated at checkout.")
+        # if (
+        #     product_or_template.type == "combo"
+        #     and website.show_line_subtotals_tax_selection == "tax_included"
+        #     and not all(
+        #         tax.price_include
+        #         for tax in product_or_template.sudo().combo_ids.combo_item_ids.product_id.taxes_id
+        #     )
+        # ):
+        #     print("--------------------------------")
+        #     for product in product_or_template.sudo().combo_ids.combo_item_ids.product_id:
+        #         print(product.name)
+        #         for tax in product.taxes_id:
+        #             print(tax.name, tax.price_include)
+        #     print("-------------------------------")
+        #     combination_info["tax_disclaimer"] = _("Taxes calculated at checkout.")
 
         return combination_info
 
