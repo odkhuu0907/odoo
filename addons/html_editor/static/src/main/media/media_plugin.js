@@ -71,11 +71,11 @@ export class MediaPlugin extends Plugin {
         ],
         toolbar_groups: withSequence(31, { id: "replace_image", namespaces: ["image"] }),
         toolbar_items: [
-            {
+            withSequence(20, {
                 id: "replace_image",
                 groupId: "replace_image",
                 commandId: "replaceImage",
-            },
+            }),
         ],
         powerbox_categories: withSequence(40, { id: "media", name: _t("Media") }),
         ...(this.config.allowImage && {
