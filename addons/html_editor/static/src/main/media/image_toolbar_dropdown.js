@@ -12,6 +12,7 @@ export class ImageToolbarDropdown extends Component {
         ...toolbarButtonProps,
         name: String,
         icon: { type: String, optional: true },
+        iconClass: { type: String, optional: true },
         onSelected: Function,
         items: Array,
         getDisplay: { type: Function, optional: true },
