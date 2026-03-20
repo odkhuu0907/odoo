@@ -243,6 +243,13 @@ class ResourceCalendarLeaves(models.Model):
             ('company_id', '=', self.company_id.id),
             ('date_from', '<=', self.date_to),
             ('date_to', '>=', self.date_from),
+<<<<<<< 14f4ac05f477f1a17e0f306e221706e6946a65f5
+||||||| 9393b0db6791fe5a7f576cff55705e315fb3dd11
+            ('holiday_status_id.timesheet_generate', '=', True),
+=======
+            ('holiday_status_id.timesheet_generate', '=', True),
+            ('state', '=', 'validate'),
+>>>>>>> 9a22f1deaea906d0fbd10d3a95c5607e9e9642a7
         ]
         if self.calendar_id:
             leave_domain += [('resource_calendar_id', 'in', [False, self.calendar_id.id])]
