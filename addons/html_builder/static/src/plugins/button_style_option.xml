@@ -19,7 +19,7 @@
         <BuilderRow label.translate="Fill" level="1">
             <BuilderColorPicker action="'buttonFillColorAction'" actionParam="{ mainParam: 'background-color', allowImportant: false }" enabledTabs="['solid', 'custom', 'gradient']" />
         </BuilderRow>
-        <BorderConfigurator label.translate="Border" withRoundCorner="false" withBSClass="false" />
+        <BorderConfigurator label.translate="Border" withRoundCorner="false" withBSClass="false" level="1"/>
     </t>
 
     <BuilderRow label.translate="Size">

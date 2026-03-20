@@ -2,7 +2,7 @@
 <templates xml:space="preserve">
 
 <t t-name="html_builder.BorderConfiguratorOption">
-    <BuilderRow label="props.label">
+    <BuilderRow label="props.label" level="props.level">
         <BuilderNumberInput action="props.action" actionParam="{ mainParam: getStyleActionParam('width'), extraClass: props.withBSClass and 'border' }" unit="'px'" min="0" composable="true"/>
         <BuilderSelect action="props.action" actionParam="getStyleActionParam('style')" t-if="state.hasBorder">
             <BuilderSelectItem title.translate="Solid" actionValue="'solid'"><div class="o-hb-border-preview" style="border-style: solid;"/></BuilderSelectItem>

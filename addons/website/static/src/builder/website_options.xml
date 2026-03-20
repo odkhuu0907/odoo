@@ -100,6 +100,7 @@
         <!-- Main anchor for regular snippet-specific options (default placement). -->
         <t id="snippet_specific_options"/>
 
+        <website_button_style_option selector="a.btn"/>
         <grid_columns_option template="website.GridColumnsOption" selector=".row.o_grid_mode > div.o_grid_item"/>
         <border_option
             template="website.BorderOption"
@@ -156,7 +157,6 @@
 <!-- Same reason: these option templates are defined in html_builder, so we xpath them here to place them in snippet_specific_options. -->
 <t t-inherit="website.BuilderOptions" t-inherit-mode="extension">
     <xpath expr="//t[@id='snippet_specific_options']" position="after">
-        <button_style_option selector="a.btn"/>
         <alert_option
             template="html_builder.AlertOption"
             selector=".s_alert"/>

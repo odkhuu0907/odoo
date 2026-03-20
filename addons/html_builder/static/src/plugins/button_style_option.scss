@@ -1,0 +1,25 @@
+.o-hb-button-syle-preview {
+    @for $index from 1 through 5 {
+        &.o_cc#{$index} {
+            &.btn-primary {
+                color: var(--hb-cp-o-cc#{$index}-btn-primary-text);
+                background-color: var(--hb-cp-o-cc#{$index}-btn-primary);
+                border-color: var(--hb-cp-o-cc#{$index}-btn-primary-border);
+            }
+            &.btn-secondary {
+                color: var(--hb-cp-o-cc#{$index}-btn-secondary-text);
+                background-color: var(--hb-cp-o-cc#{$index}-btn-secondary);
+                border-color: var(--hb-cp-o-cc#{$index}-btn-secondary-border);
+            }
+        }
+    }
+    &.btn-custom {
+        color: #000000;
+        background-color: #FFFFFF;
+        border-color:  #000000;
+    }
+}
+
+.o-hb-button-style-btn-edit {
+    color: $o-we-color-global;
+}

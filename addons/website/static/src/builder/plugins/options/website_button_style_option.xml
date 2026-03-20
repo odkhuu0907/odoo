@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+<t t-name="website.WebsiteButtonStyleOption" t-inherit="html_builder.ButtonStyleOption">
+    <xpath expr="//t[@t-out='opt.label']" position="replace">
+        <div
+            t-attf-class="flex-grow-1 o-hb-button-syle-preview btn btn-{{opt.type}} {{this.websiteDOMState.colorCombinationClass}}"
+            t-att-style="this.buttonStyle"
+            t-out="opt.label"/>
+    </xpath>
+    <xpath expr="//BuilderRow[@label.translate='Type']" position="inside">
+        <a class="fa fa-pencil btn o-hb-button-style-btn-edit"
+        title="Edit Color Combination"
+        t-on-click="this.goToThemeTab"/>
+    </xpath>
+</t>
+
+</templates>
