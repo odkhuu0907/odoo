@@ -32,8 +32,14 @@ class HrLeave(models.Model):
             if not leave.employee_id:
                 continue
 
+<<<<<<< bc62122abb559395c1744dcc45ba82cd2658714b
             employee = leave.employee_id
             tz = employee._get_tz()
+||||||| 76f8b6a93a8043814489b02a5c3b661cb1c1cb98
+            calendar = leave.employee_id.resource_calendar_id
+=======
+            calendar = leave.resource_calendar_id
+>>>>>>> bd2872d85a3d4ce453df14f15e7a0b574dfc5c73
 
             if employee.sudo().is_fully_flexible or not tz:
                 continue
@@ -56,7 +62,15 @@ class HrLeave(models.Model):
                 work_hours_data = employee._list_work_time_per_day(
                     leave.date_from,
                     leave.date_to,
+<<<<<<< bc62122abb559395c1744dcc45ba82cd2658714b
                     domain=[('id', 'not in', ignored_resource_calendar_leaves)] if ignored_resource_calendar_leaves else None)[employee.id]
+||||||| 76f8b6a93a8043814489b02a5c3b661cb1c1cb98
+                    domain=[('id', 'not in', ignored_resource_calendar_leaves)] if ignored_resource_calendar_leaves else None)[leave.employee_id.id]
+=======
+                    domain=[('id', 'not in', ignored_resource_calendar_leaves)] if ignored_resource_calendar_leaves else None,
+                    calendar=calendar,
+                )[leave.employee_id.id]
+>>>>>>> bd2872d85a3d4ce453df14f15e7a0b574dfc5c73
 
             for index, (day_date, work_hours_count) in enumerate(work_hours_data):
                 vals_list.append(leave._timesheet_prepare_line_values(index, work_hours_data, day_date, work_hours_count, project, task))
