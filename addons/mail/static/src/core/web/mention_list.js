@@ -95,11 +95,30 @@ export class MentionList extends Component {
                 break;
             case "channel":
                 props.optionTemplate = "mail.Composer.suggestionThread";
+<<<<<<< 910943c44af5d1d60b90c91ae63d3246e7884d90
                 props.options = this.state.options.map((suggestion) => ({
                     label: suggestion.displayName,
                     thread: suggestion,
                     classList: "o-mail-Composer-suggestion",
                 }));
+||||||| 80b602f2fa82366280f9beaa3414c27293bdc4f6
+                props.options = this.state.options.map((suggestion) => {
+                    return {
+                        label: suggestion.displayName,
+                        thread: suggestion,
+                        classList: "o-mail-Composer-suggestion",
+                    };
+                });
+=======
+                props.options = this.state.options.map((suggestion) => {
+                    return {
+                        label: suggestion.displayName,
+                        thread: suggestion,
+                        channel: suggestion,
+                        classList: "o-mail-Composer-suggestion",
+                    };
+                });
+>>>>>>> 312051b9450cd8283f696e4420f2a1c4f3aba375
                 break;
         }
         return props;
