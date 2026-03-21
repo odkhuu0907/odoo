@@ -1,6 +1,8 @@
 from collections import defaultdict
 from contextlib import contextmanager, ExitStack
 from datetime import date
+from lxml import etree
+from lxml.builder import E
 import logging
 import re
 
@@ -517,6 +519,39 @@ class AccountMoveLine(models.Model):
             if toolbar := res['views']['list'].get('toolbar'):
                 # We dont want any additionnal action in the "account.move.line.payment.list" view toolbar
                 toolbar['action'] = []
+
+        if 'search' in res['views']:
+            journal_groups = self.env['account.journal.group'].search([])
+            if journal_groups:
+                arch = etree.fromstring(res['views']['search']['arch'])
+                target_filter = arch.xpath("//filter[@name='no_st_line_id']")
+
+                if target_filter:
+                    current = target_filter[0]
+                    separator = E.separator()
+                    current.addnext(separator)
+                    current = separator
+
+                    filter_local_gaap = E.filter(
+                        string="Local Gaap",
+                        name='local_gaap',
+                        domain="[('journal_id.journal_group_id', '=', False)]"
+                    )
+                    current.addnext(filter_local_gaap)
+                    current = filter_local_gaap
+
+                    for group in journal_groups:
+                        new_filter = E.filter(
+                            string=group.name,
+                            name=f'journal_group_{group.id}',
+                            domain=f"[('journal_id.id', 'in', {group.included_journal_ids.ids})]"
+                        )
+                        current.addnext(new_filter)
+                        current = new_filter
+                    separator = E.separator()
+                    current.addnext(separator)
+                res['views']['search']['arch'] = etree.tostring(arch, encoding='unicode')
+
         return res
 
     # -------------------------------------------------------------------------
