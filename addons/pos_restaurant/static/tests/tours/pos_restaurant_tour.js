@@ -609,6 +609,11 @@ registry.category("web_tour.tours").add("test_preset_delivery_restaurant", {
         ].flat(),
 });
 
+const waitForSync = () => ({
+    content: "wait for order to synchronize",
+    trigger: "body",
+    run: async () => await delay(200),
+});
 registry.category("web_tour.tours").add("test_preset_timing_restaurant", {
     steps: () =>
         [
@@ -618,6 +623,7 @@ registry.category("web_tour.tours").add("test_preset_timing_restaurant", {
             Chrome.presetTimingSlotHourNotExists("09:00"),
             Chrome.selectPresetTimingSlot("12:20"),
             Chrome.presetTimingSlotIs("12:20"),
+            waitForSync(),
             ProductScreen.clickDisplayedProduct("Coca-Cola", true),
             ProductScreen.clickControlButton("Cancel Order"),
             Dialog.confirm(),
@@ -646,6 +652,7 @@ registry.category("web_tour.tours").add("test_preset_timing_restaurant", {
             Chrome.presetTimingSlotHourExists("09:00"),
             Chrome.selectPresetTimingSlot("11:00"),
             Chrome.presetTimingSlotIs("11:00"),
+            waitForSync(),
             ProductScreen.clickDisplayedProduct("Coca-Cola", true),
             Chrome.clickOrders(),
             TicketScreen.nthRowContains(3, "06/16/2025", false),
