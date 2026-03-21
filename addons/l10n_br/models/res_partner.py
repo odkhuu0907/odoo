@@ -26,3 +26,15 @@ class ResPartner(models.Model):
             partner.is_company = bool(cnpj and partner.l10n_latam_identification_type_id == cnpj)
 
         super(ResPartner, self - l10n_br_partners)._compute_is_company()
+
+    def _is_brazilean_fiscal_country(self):
+        return self.env.company.account_fiscal_country_id.code == 'BR'
+
+    def _get_mandatory_address_fields(self, **kwargs):
+        mandatory_fields = super()._get_mandatory_address_fields(**kwargs)
+        country = kwargs.get('country')
+        if country and country.code == 'BR' and self._is_brazilean_fiscal_country():
+            mandatory_fields.update({'street_name', 'street2', 'street_number'})
+            mandatory_fields.remove('street')
+
+        return mandatory_fields

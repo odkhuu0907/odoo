@@ -1,7 +1,10 @@
 # Part of Odoo. See LICENSE file for full copyright and licensing details.
 
-from odoo import fields, models
+from odoo import api, fields, models
 from odoo.fields import Domain
+from odoo.http import request
+
+from odoo.addons.website_sale import const
 
 
 class WebsiteCheckoutStep(models.Model):
@@ -15,16 +18,162 @@ class WebsiteCheckoutStep(models.Model):
     main_button_label = fields.Char(translate=True)
     back_button_label = fields.Char(translate=True)
     website_id = fields.Many2one("website", ondelete="cascade")
+    show_in_breadcrumb = fields.Boolean()
 
-    def _get_next_checkout_step(self, allowed_steps_domain):
-        """Get the next step in the checkout flow based on the sequence."""
-        next_step_domain = Domain.AND([allowed_steps_domain, [("sequence", ">", self.sequence)]])
-        return self.search(next_step_domain, order="sequence", limit=1)
+    @api.model
+    def _get_step_by_href(self, href, website, *, additional_domain=None):
+        domain = Domain([("step_href", "=", href), ("website_id", "in", website.ids)])
+        if additional_domain is not None:
+            domain &= additional_domain
+        return self.search(domain, limit=1)
 
-    def _get_previous_checkout_step(self, allowed_steps_domain):
-        """Get the previous step in the checkout flow based on the sequence."""
-        previous_step_domain = Domain.AND([
-            allowed_steps_domain,
-            [("sequence", "<", self.sequence)],
+    def _get_next_steps(self, *, additional_domain=None, limit: int | None = None):
+        """Get the next steps in the checkout flow based on the sequence."""
+        self.ensure_one()
+        next_step_domain = Domain([
+            ("sequence", ">", self.sequence),
+            ("website_id", "=", self.website_id.id),
         ])
-        return self.search(previous_step_domain, order="sequence DESC", limit=1)
+        if additional_domain is not None:
+            next_step_domain &= additional_domain
+        return self.search(next_step_domain, order="sequence", limit=limit)
+
+    def _get_previous_steps(self, *, additional_domain=None, limit: int | None = None):
+        """Get the previous steps in the checkout flow based on the sequence."""
+        self.ensure_one()
+        previous_step_domain = Domain([
+            ("sequence", "<", self.sequence),
+            ("website_id", "=", self.website_id.id),
+        ])
+        if additional_domain is not None:
+            previous_step_domain &= additional_domain
+        return self.search(previous_step_domain, order="sequence DESC", limit=limit)
+
+    @api.model
+    @api.private
+    def validate_checkout_progress(self, step_href, order_sudo, **kwargs):
+        """Check whether all checkout steps preceding `step_href` are valid and complete, and
+        return the incomplete page otherwise.
+
+        :param str step_href: Href of the current checkout step
+        :param sale.order order_sudo: The current cart, sudoed.
+        :param dict kwargs: Extra arguments forwarded to each step validation methods.
+        :return: The incomplete or invalid step href if any; otherwise, None.
+        :rtype: str | None
+        """
+        website = kwargs.get("website") or self.env["website"].get_current_website()
+        kwargs.setdefault("website", website)
+
+        current_step_sudo = self.sudo()._get_step_by_href(step_href, website)
+        previous_steps_sudo = current_step_sudo._get_previous_steps()
+
+        for previous_step_sudo in previous_steps_sudo.sorted("sequence"):
+            if redirect := previous_step_sudo._validate_completion(order_sudo, **kwargs):
+                return redirect
+
+    def _validate_completion(self, order_sudo, **kwargs):
+        """Route validation to the current step method.
+
+        Note: `self.ensure_one()`
+
+        :param sale.order order_sudo: The current cart, sudoed.
+        :param dict kwargs: Additional arguments forwarded to all validation methods.
+        :return: The incomplete or invalid step href if any; otherwise, None.
+        :rtype: str | None
+        """
+        self.ensure_one()
+        match self.step_href:
+            case "/shop/cart":
+                return self._check_shop_cart_completion(order_sudo, **kwargs)
+            case "/shop/address":
+                return self._check_shop_address_completion(order_sudo, **kwargs)
+            case "/shop/checkout":
+                return self._check_shop_checkout_completion(order_sudo, **kwargs)
+
+    # NOTE VFE: model or not model? we don't care about self here...
+    @api.model
+    def _check_shop_cart_completion(self, order_sudo, **kwargs):
+        """Check whether the `/shop/cart` step is valid and complete, and return the incomplete page
+        otherwise.
+
+        :param sale.order order_sudo: The current cart, sudoed.
+        :param dict kwargs: Additional arguments for overrides.
+        :return: The incomplete or invalid step href if any; otherwise, None.
+        :rtype: str | None
+        """
+        # Check that the cart exists and is in the draft state.
+        if not order_sudo or order_sudo.state != "draft":
+            # NOTE VFE: I guess this will be replaced by some method on the website?
+            request.session["sale_order_id"] = None
+            # NOTE VFE: where is sale_transaction_id ever stored or used?
+            request.session["sale_transaction_id"] = None
+            return const.SHOP_PATH
+
+        # Check that public orders are allowed.
+        website = kwargs.get("website") or self.env["website"].get_current_website()
+        if self.env.user._is_public() and website.account_on_checkout == "mandatory":
+            return "/web/login?redirect=/shop/checkout"
+
+        if not order_sudo._is_cart_ready_for_checkout():
+            return "/shop/cart"
+
+    @api.model
+    def _check_shop_address_completion(self, order_sudo, **_kwargs):
+        """Check whether the `/shop/address` step is valid and complete, and return the incomplete
+        page otherwise.
+
+        :param sale.order order_sudo: The current cart, sudoed.
+        :param dict kwargs: Additional arguments for overrides.
+        :return: The incomplete or invalid step href if any; otherwise, None.
+        :rtype: str | None
+        """
+        # Check that an address has been added.
+        if order_sudo._is_anonymous_cart():
+            return "/shop/address"
+
+        # Check that the delivery address is complete.
+        delivery_partner_sudo = order_sudo.partner_shipping_id
+        if (
+            # NOTE VFE: should this condition be in _needs_address or something? say we split
+            # _needs_customer_address into _needs_billing_address and _needs_delivery_address
+            order_sudo._has_deliverable_products()
+            and delivery_partner_sudo._can_be_edited_by_current_customer(order_sudo=order_sudo)
+            and not delivery_partner_sudo._check_delivery_address(order_sudo=order_sudo)
+        ):
+            order_sudo._add_warning_alert(
+                self.env._(
+                    "Your delivery address appears to be incomplete or invalid."
+                    " Please ensure all required fields are correctly filled and try again."
+                )
+            )
+            return f"/shop/address?partner_id={delivery_partner_sudo.id}&address_type=delivery"
+
+        # Check that the billing address is complete.
+        invoice_partner_sudo = order_sudo.partner_invoice_id
+        if invoice_partner_sudo._can_be_edited_by_current_customer(
+            order_sudo=order_sudo
+        ) and not invoice_partner_sudo._check_billing_address(order_sudo=order_sudo):
+            order_sudo._add_warning_alert(
+                self.env._(
+                    "Your billing address appears to be incomplete or invalid."
+                    " Please ensure all required fields are correctly filled and try again."
+                )
+            )
+            return f"/shop/address?partner_id={invoice_partner_sudo.id}&address_type=billing"
+
+    @api.model
+    def _check_shop_checkout_completion(self, order_sudo, **kwargs):
+        """Check whether the `/shop/checkout` step is valid and complete, and return the incomplete
+        page otherwise.
+
+        :param sale.order order_sudo: The current cart, sudoed.
+        :param dict kwargs: Additional arguments for overrides.
+        :return: The incomplete or invalid step href if any; otherwise, None.
+        :rtype: str | None
+        """
+        if not order_sudo._is_cart_ready_for_payment():
+            return "/shop/checkout"
+
+        # Ensure prices are correct before /shop/payment
+        if order_sudo._update_cart_taxes_and_prices() and kwargs.get("block_on_price_change"):
+            return "/shop/payment"

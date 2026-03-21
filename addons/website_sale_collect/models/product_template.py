@@ -37,8 +37,9 @@ class ProductTemplate(models.Model):
                 ("delivery_type", "!=", "in_store"),
             ])
             if available_delivery_methods_sudo:
+                website = self.env["website"].get_current_website()
                 res["delivery_stock_data"] = utils.format_product_stock_values(
-                    product_sudo, uom=uom, cart_qty=cart_qty
+                    product_sudo, wh_id=website.warehouse_id.id, uom=uom, cart_qty=cart_qty
                 )
             else:
                 res["delivery_stock_data"] = {}

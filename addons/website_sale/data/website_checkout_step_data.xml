@@ -7,6 +7,7 @@
         <field name="sequence">0</field>
         <field name="step_href">/shop/cart</field>
         <field name="back_button_label">Back to cart</field>
+        <field name="show_in_breadcrumb">True</field>
     </record>
 
     <record id="website_sale.checkout_step_delivery" model="website.checkout.step">
@@ -15,6 +16,13 @@
         <field name="step_href">/shop/checkout</field>
         <field name="main_button_label">Checkout</field>
         <field name="back_button_label">Back to address</field>
+        <field name="show_in_breadcrumb">True</field>
+    </record>
+
+    <record id="website_sale.checkout_step_address" model="website.checkout.step">
+        <field name="name">Address</field>
+        <field name="sequence">125</field>
+        <field name="step_href">/shop/address</field>
     </record>
 
     <record id="website_sale.checkout_step_extra" model="website.checkout.step">
@@ -23,6 +31,7 @@
         <field name="step_href">/shop/extra_info</field>
         <field name="main_button_label">Confirm</field>
         <field name="back_button_label">Back to extra info</field>
+        <field name="show_in_breadcrumb">True</field>
     </record>
 
     <record id="website_sale.checkout_step_payment" model="website.checkout.step">
@@ -30,6 +39,7 @@
         <field name="sequence">999</field>
         <field name="step_href">/shop/payment</field>
         <field name="main_button_label">Confirm</field>
+        <field name="show_in_breadcrumb">True</field>
     </record>
 
 </odoo>
