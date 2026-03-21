@@ -5606,7 +5606,7 @@ class AccountMove(models.Model):
             for (account, _currency), lines in group.items():
                 if (
                     all(not line.reconciled for line in lines) # if it was reconciled due to a previous group
-                    and account.reconcile or account.account_type in ('asset_cash', 'liability_credit_card')
+                    and account.internal_group in ('asset', 'liability')
                 ):
                     lines.with_context(move_reverse_cancel=move_reverse_cancel).reconcile()
         return reverse_moves
