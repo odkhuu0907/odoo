@@ -1418,6 +1418,35 @@ class TestStockQuant(TestStockCommon):
         )
         self.assertEqual(quant.inventory_quantity, 0)
 
+    def test_request_relocation(self):
+        quant_1 = self.env['stock.quant'].create([{
+            'location_id': self.stock_location.id,
+            'product_id': self.productA.id,
+            'inventory_quantity': 10,
+        }])
+        quant_2 = self.env['stock.quant'].create([{
+            'location_id': self.shelf_2.id,
+            'product_id': self.productA.id,
+            'inventory_quantity': 15,
+        }])
+        wizard = self.env['stock.quant.relocate'].create({
+            'quant_ids': quant_1,
+            'message': "Product needs relocation",
+            'dest_location_id': self.stock_location.id,
+        })
+        wizard.action_request_relocation()
+        picking = self.env['stock.picking'].search([('origin', '=', 'Relocation Request: Product needs relocation')])
+        self.assertTrue(picking)
+
+        # Test multi-location relocation request
+        wizard = self.env['stock.quant.relocate'].create({
+            'quant_ids': quant_1 + quant_2,
+            'message': "Product needs relocation",
+            'dest_location_id': self.stock_location.id,
+        })
+        with self.assertRaises(UserError):
+            wizard.action_request_relocation()
+
 
 class TestStockQuantRemovalStrategy(TestStockCommon):
 

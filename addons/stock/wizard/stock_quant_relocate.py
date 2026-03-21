@@ -3,7 +3,8 @@
 
 from ast import literal_eval
 
-from odoo import fields, models, api
+from odoo import fields, models, api, Command
+from odoo.exceptions import UserError
 
 
 class StockQuantRelocate(models.TransientModel):
@@ -74,3 +75,53 @@ class StockQuantRelocate(models.TransientModel):
         elif self.env.context.get('single_product', False) and len(product_ids) == 1:
             return product_ids.action_open_quants()
         return self.quant_ids.with_context(always_show_loc=1).action_view_quants()
+
+    def action_request_relocation(self):
+        if len(self.quant_ids.location_id) > 1:
+            raise UserError(self.env._("You can not request relocation for multiple products in different locations."))
+        location_id = self.quant_ids.location_id.id
+
+        picking_type = self.env['stock.warehouse'].search(
+                [('company_id', '=', self.company_id.id)], limit=1
+            ).int_type_id
+        if not picking_type:
+            picking_type = self.env['stock.picking.type'].search([('code', '=', 'internal')], limit=1)
+
+        moves = []
+        for wizard in self:
+            for quant in wizard.quant_ids:
+                moves.append(
+                    Command.create({
+                        'product_id': quant.product_id.id,
+                        'product_uom_qty': quant.quantity,
+                        'location_id':  location_id,
+                        'location_dest_id': wizard.dest_location_id.id,
+                    }),
+                )
+
+        message = "Relocation Request"
+        if self.message:
+            message += ": " + self.message
+
+        picking = self.env['stock.picking'].create({
+            'picking_type_id': picking_type.id,
+            'origin': message,
+            'location_id': location_id,
+            'location_dest_id': self.dest_location_id.id,
+            'move_ids': moves
+        })
+
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': self.env._('The Transfer request has been created.'),
+                'message': '%s',
+                'links': [{
+                    'label': picking.name,
+                    'url': f'/odoo/action-stock.stock_picking_action_picking_type/{picking.id}'
+                }],
+                'sticky': False,
+                'next': {'type': 'ir.actions.act_window_close'},
+            }
+        }
