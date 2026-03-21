@@ -544,7 +544,8 @@ class StockRoute(models.Model):
     warehouse_domain_ids = fields.One2many('stock.warehouse', compute='_compute_warehouses')
     warehouse_ids = fields.Many2many(
         'stock.warehouse', 'stock_route_warehouse', 'route_id', 'warehouse_id',
-        'Warehouses', copy=False, domain="[('id', 'in', warehouse_domain_ids)]")
+        'Warehouses', copy=False, domain="[('id', 'in', warehouse_domain_ids)]",
+    )
 
     def copy_data(self, default=None):
         default = dict(default or {})
@@ -596,3 +597,15 @@ class StockRoute(models.Model):
 
     def _is_valid_resupply_route_for_product(self, product):
         return False
+
+    def _search_routes_with_no_warehouse(self, rule_actions):
+        route_domain = [
+            ('warehouse_selectable', '=', True),
+            ('rule_ids.action', 'in', rule_actions),
+            ('company_id', 'in', [False, self.env.company.id]),
+            '|',
+                ('warehouse_ids', '=', False),
+                ('warehouse_ids', 'not in', self.env['stock.warehouse']._search([
+                    ('company_id', '=', self.env.company.id)]))
+        ]
+        return self.env['stock.route'].search(route_domain)
