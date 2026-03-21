@@ -1,9 +1,8 @@
 import ast
-
+import warnings
 from textwrap import dedent
 from unittest.mock import patch
 
-from odoo import Command
 from odoo.tests.common import tagged, BaseCase, TransactionCase
 from odoo.tools import mute_logger
 from odoo.tools.safe_eval import (
@@ -28,7 +27,13 @@ class TestSafeEval(BaseCase):
     def test_expr(self):
         # NB: True and False are names in Python 2 not consts
         expected = 3 * 4
-        actual = expr_eval('3 * 4')
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                'ignore',
+                message=r'^expr_eval is deprecated and will be removed in Odoo 20\.1, use a DSL instead$',
+                category=DeprecationWarning,
+            )
+            actual = expr_eval('3 * 4')
         self.assertEqual(actual, expected)
 
     def test_expr_eval_opcodes(self):
@@ -36,7 +41,13 @@ class TestSafeEval(BaseCase):
             ('3', 3),  # RETURN_CONST
             ('[1,2,3,4][1:3]', [2, 3]),  # BINARY_SLICE
         ]:
-            self.assertEqual(expr_eval(expr), expected)
+            with warnings.catch_warnings():
+                warnings.filterwarnings(
+                    'ignore',
+                    message=r'^expr_eval is deprecated and will be removed in Odoo 20\.1, use a DSL instead$',
+                    category=DeprecationWarning,
+                )
+                self.assertEqual(expr_eval(expr), expected)
 
     def test_safe_eval_opcodes(self):
         for expr, context, expected in [
@@ -115,12 +126,12 @@ class TestSafeEval(BaseCase):
     def test_03_literal_eval_arithmetic(self):
         """ Try arithmetic expression in literal_eval to verify it does not work """
         with self.assertRaises(ValueError):
-           ast.literal_eval('(1, {"a": 2*9}, (True, False, None))')
+            ast.literal_eval('(1, {"a": 2*9}, (True, False, None))')
 
     def test_04_literal_eval_forbidden(self):
         """ Try forbidden expressions in literal_eval to verify they are not allowed """
         with self.assertRaises(ValueError):
-           ast.literal_eval('{"a": True.__class__}')
+            ast.literal_eval('{"a": True.__class__}')
 
     @mute_logger('odoo.tools.safe_eval')
     def test_05_safe_eval_forbiddon(self):

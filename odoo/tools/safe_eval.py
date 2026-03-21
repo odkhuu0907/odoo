@@ -25,6 +25,7 @@ import re
 import sys
 import types
 import typing
+import warnings
 import zoneinfo
 from collections import defaultdict, OrderedDict
 from enum import auto, IntEnum
@@ -381,6 +382,11 @@ def expr_eval(expr):
     ...
     ValueError: opcode LOAD_NAME not allowed
     """
+    warnings.warn(
+        "expr_eval is deprecated and will be removed in Odoo 20.1, use a DSL instead",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     c = compile_codeobj(expr)
     assert_valid_codeobj(_EXPR_OPCODES, c, expr)
     return unsafe_eval(c)
