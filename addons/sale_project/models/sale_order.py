@@ -137,6 +137,7 @@ class SaleOrder(models.Model):
         if self.env.context.get('disable_project_task_generation'):
             return super()._action_confirm()
 
+
         if len(self.company_id) == 1:
             # All orders are in the same company
             self.order_line.sudo().with_company(self.company_id)._timesheet_service_generation()
