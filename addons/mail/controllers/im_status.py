@@ -2,7 +2,7 @@
 
 from odoo import _, http
 
-from odoo.addons.mail.tools.discuss import Store, mail_route
+from odoo.addons.mail.tools.discuss import mail_route
 
 
 class ImStatusController(http.Controller):
@@ -11,7 +11,4 @@ class ImStatusController(http.Controller):
         if status not in ["online", "away", "busy", "offline"]:
             raise ValueError(_("Unexpected IM status %(status)s", status=status))
         self.env.user.manual_im_status = False if status == "online" else status
-        Store(bus_channel=self.env.user, bus_subchannel="presence").add(
-            self.env.user.partner_id,
-            ["im_status"],
-        ).bus_send()
+        self.env.user._bus_send_im_status_updated()

@@ -15,6 +15,57 @@ from odoo.addons.mail.models.mail_presence import AWAY_TIMER
 
 
 class TestIrWebsocket(WebsocketCase):
+    def test_presence_internal_notification_is_internal_only(self):
+        internal = new_test_user(self.env, login="internal_user", groups="base.group_user")
+        new_test_user(self.env, login="portal_user", groups="base.group_portal")
+        channel = f"odoo-presence-res.partner_{internal.partner_id.id}"
+        portal_channel = f"{channel}-{internal.partner_id._get_im_status_access_token()}"
+        portal_session = self.authenticate("portal_user", "portal_user")
+        portal_websocket = self.websocket_connect(cookie=f"session_id={portal_session.sid};")
+        self.subscribe(
+            portal_websocket,
+            [portal_channel],
+            self.env["bus.bus"]._bus_last_id(),
+        )
+
+        self.env["mail.presence"]._update_presence(internal)
+        self.trigger_notification_dispatching([(internal, "presence")])
+
+        portal_message = json.loads(portal_websocket.recv())[0]["message"]
+        self.assertEqual(portal_message["type"], "mail.record/insert")
+        self.assertEqual(portal_message["payload"]["res.partner"][0]["id"], internal.partner_id.id)
+        self.assertEqual(portal_message["payload"]["res.partner"][0]["im_status"], "online")
+        self.assertEqual(portal_message["payload"]["res.partner"][0]["presence_status"], "online")
+
+        internal_session = self.authenticate("internal_user", "internal_user")
+        internal_websocket = self.websocket_connect(cookie=f"session_id={internal_session.sid};")
+        self.subscribe(
+            internal_websocket,
+            [channel],
+            self.env["bus.bus"]._bus_last_id(),
+        )
+        internal_message = json.loads(internal_websocket.recv())[0]["message"]
+        self.assertEqual(internal_message["type"], "mail.record/insert")
+        self.assertEqual(internal_message["payload"]["res.partner"][0]["id"], internal.partner_id.id)
+        self.assertEqual(internal_message["payload"]["res.partner"][0]["im_status"], "online")
+        self.assertEqual(internal_message["payload"]["res.partner"][0]["presence_status"], "online")
+        internal._bus_send("mail.record/insert", {"res.users": [{"id": internal.id, "has_active_call": True}]}, subchannel="presence_internal")
+        self.trigger_notification_dispatching([(internal, "presence_internal")])
+
+        internal_message = json.loads(internal_websocket.recv())[0]["message"]
+        self.assertEqual(internal_message["type"], "mail.record/insert")
+        self.assertEqual(
+            internal_message["payload"],
+            {"res.users": [{"id": internal.id, "has_active_call": True}]},
+        )
+        portal_websocket.settimeout(0.1)
+        timeout_occurred = False
+        try:
+            portal_websocket.recv()
+        except ws._exceptions.WebSocketTimeoutException:
+            timeout_occurred = True
+        self.assertTrue(timeout_occurred)
+
     def test_notify_on_status_change(self):
         bob = new_test_user(self.env, login="bob_user", groups="base.group_user")
         session = self.authenticate("bob_user", "bob_user")

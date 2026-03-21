@@ -301,6 +301,21 @@ class TestDiscussTools(TransactionCase):
         data = store.get_result()
         self.assertEqual({"res.users": [{"id": user_a.id, "_DELETE": True}]}, data)
 
+    def test_398_is_for_internal_users_presence_internal_on_user(self):
+        user = new_test_user(self.env, "test_user_398@example.com", groups="base.group_user")
+        store = Store(bus_channel=user, bus_subchannel="presence_internal").add(
+            user, lambda res: res.attr("name") if res.is_for_internal_users() else None,
+        )
+        self.assertEqual(store.get_result()["res.users"][0]["name"], user.name)
+
+    def test_399_is_for_internal_users_presence_internal_not_generic(self):
+        user = new_test_user(self.env, "test_user_399@example.com", groups="base.group_user")
+        channel = self.env["discuss.channel"].create({"name": "General"})
+        store = Store(bus_channel=channel, bus_subchannel="presence_internal").add(
+            user, lambda res: res.attr("name") if res.is_for_internal_users() else None,
+        )
+        self.assertEqual(store.get_result(), {})
+
     # 4xx Tests many command modes
 
     def test_450_replace_clear_existing_data(self):

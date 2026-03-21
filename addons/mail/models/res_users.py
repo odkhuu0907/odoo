@@ -413,6 +413,13 @@ class ResUsers(models.Model):
     def _store_im_status_fields(self, res: Store.FieldList):
         res.one("partner_id", "_store_im_status_fields")
 
+    def _bus_send_im_status_updated(self):
+        self.ensure_one()
+        Store(bus_channel=self, bus_subchannel="presence").add(
+            self.partner_id,
+            ["im_status"],
+        ).bus_send("bus.bus/im_status_updated")
+
     def _store_bookmark_box_global_fields(self, res: Store.FieldList, bus_last_id=None):
         """ Update the bookmark box info in the given store."""
         self.ensure_one()

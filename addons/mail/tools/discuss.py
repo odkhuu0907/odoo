@@ -914,6 +914,11 @@ class Store:
             bus_record = self.target.channel
             if bus_record is None and self.target.subchannel is None:
                 bus_record = env.user
+            if (
+                self.target.subchannel == "presence_internal"
+                and isinstance(bus_record, (env.registry["res.users"], env.registry["mail.guest"]))
+            ):
+                return True
             return (
                 isinstance(bus_record, env.registry["res.users"])
                 and self.target.subchannel is None

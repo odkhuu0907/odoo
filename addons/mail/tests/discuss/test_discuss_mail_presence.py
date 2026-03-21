@@ -83,7 +83,7 @@ class TestMailPresence(WebsocketCase, MailCommon):
             [(bob, "presence")],
             [
                 {
-                    "type": "mail.record/insert",
+                    "type": "bus.bus/im_status_updated",
                     "payload": {
                         "res.partner": [{"id": bob.partner_id.id, "im_status": "offline"}],
                     },
