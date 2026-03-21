@@ -1,8 +1,11 @@
 import base64
 import datetime
 from importlib import metadata
+import re
+from contextlib import suppress
 
 from cryptography import x509
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import constant_time, serialization
 from cryptography.hazmat.primitives.serialization import Encoding, pkcs12
 
@@ -113,29 +116,36 @@ class Certificate(models.Model):
             if certificate.private_key_id:
                 continue
 
-            # Create the private key in case of PKCS12 File and no private key is set
-            if certificate.content_format == 'pkcs12':
-                content = certificate.with_context(bin_size=False).content
-                pkcs12_password = certificate.pkcs12_password.encode('utf-8') if certificate.pkcs12_password else None
-                key, _cert, _additional_certs = pkcs12.load_key_and_certificates(base64.b64decode(content), pkcs12_password)
+            content = certificate.with_context(bin_size=False).content
+            key_password = certificate.pkcs12_password.encode('utf-8') if certificate.pkcs12_password else None
+            key = None
 
-                if key:
-                    pem_key = base64.b64encode(key.private_bytes(
-                        encoding=Encoding.PEM,
-                        format=serialization.PrivateFormat.PKCS8,
-                        encryption_algorithm=serialization.NoEncryption()
-                    ))
-                    key_id = content_to_key_id.get((pem_key, certificate.company_id.id))
-                    if not key_id:
-                        key_id = self.env['certificate.key'].create({
-                            'name': (certificate.subject_common_name or certificate.name or "") + ".key",
-                            'content': pem_key,
-                            'company_id': certificate.company_id.id,
-                        })
-                    certificate.private_key_id = key_id
+            # Create the private key if using PKCS12 or PEM files and no private key is set
+            if certificate.content_format == 'pkcs12':
+                key, _cert, _additional_certs = pkcs12.load_key_and_certificates(base64.b64decode(content), key_password)
+            elif certificate.content_format == 'pem':
+                with suppress(ValueError, TypeError, UnsupportedAlgorithm):
+                    key = serialization.load_pem_private_key(base64.b64decode(content), password=key_password)
+
+            if key:
+                pem_key = base64.b64encode(key.private_bytes(
+                    encoding=Encoding.PEM,
+                    format=serialization.PrivateFormat.PKCS8,
+                    encryption_algorithm=serialization.NoEncryption()
+                ))
+                key_id = content_to_key_id.get((pem_key, certificate.company_id.id))
+                if not key_id:
+                    key_id = self.env['certificate.key'].create({
+                        'name': (certificate.subject_common_name or certificate.name or "") + ".key",
+                        'content': pem_key,
+                        'company_id': certificate.company_id.id,
+                    })
+                certificate.private_key_id = key_id
 
     @api.depends('content', 'pkcs12_password')
     def _compute_pem_certificate(self):
+        cryptography_version = parse_version(metadata.version('cryptography'))
+
         for certificate in self:
             content = certificate.with_context(bin_size=False).content
 
@@ -151,6 +161,7 @@ class Certificate(models.Model):
             else:
                 content = base64.b64decode(content)
                 cert = None
+                cert_chain = []
 
                 # Try to load the certificate in different format starting with DER then PKCS12 and
                 # finally PEM. If none succeeded, we report an error.
@@ -162,13 +173,30 @@ class Certificate(models.Model):
                 if not cert:
                     try:
                         pkcs12_password = certificate.pkcs12_password.encode('utf-8') if certificate.pkcs12_password else None
-                        _key, cert, _additional_certs = pkcs12.load_key_and_certificates(content, pkcs12_password)
+                        _key, cert, additional_certs = pkcs12.load_key_and_certificates(content, pkcs12_password)
+                        if additional_certs:
+                            cert_chain = additional_certs
                         certificate.content_format = 'pkcs12'
                     except ValueError:
                         pass
                 if not cert:
                     try:
-                        cert = x509.load_pem_x509_certificate(content)
+                        # load_pem_x509_certificates function is supported starting from version 39.0.0
+                        if cryptography_version >= parse_version('39.0.0'):
+                            certs = x509.load_pem_x509_certificates(content)
+                            if certs:
+                                cert = certs[0]
+                                cert_chain = certs[1:]
+                        else:
+                            pem_blocks = re.findall(rb'(-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----)',
+                                                    content, re.DOTALL)
+                            if pem_blocks:
+                                certs = [x509.load_pem_x509_certificate(block) for block in pem_blocks]
+                                cert = certs[0]
+                                cert_chain = certs[1:]
+                            else:
+                                cert = x509.load_pem_x509_certificate(content)
+
                         certificate.content_format = 'pem'
                     except ValueError:
                         pass
@@ -192,9 +220,12 @@ class Certificate(models.Model):
                 certificate.loading_error = ""
 
                 # Extract certificate data
-                certificate.pem_certificate = base64.b64encode(cert.public_bytes(Encoding.PEM))
+                pem_bytes = cert.public_bytes(Encoding.PEM)
+                if cert_chain:
+                    pem_bytes += b"".join(c.public_bytes(Encoding.PEM) for c in cert_chain)
+                certificate.pem_certificate = base64.b64encode(pem_bytes)
                 certificate.serial_number = cert.serial_number
-                if parse_version(metadata.version('cryptography')) < parse_version('42.0.0'):
+                if cryptography_version < parse_version('42.0.0'):
                     certificate.date_start = cert.not_valid_before
                     certificate.date_end = cert.not_valid_after
                 else:
