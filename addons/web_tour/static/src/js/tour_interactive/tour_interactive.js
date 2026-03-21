@@ -84,6 +84,10 @@ export class TourInteractive {
 
     play() {
         this.removeListeners();
+        if (this.onHold) {
+            return;
+        }
+
         if (this.currentActionIndex === this.actions.length) {
             TourInteractive.observer.disconnect();
             this.onTourEnd();

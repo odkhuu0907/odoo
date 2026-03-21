@@ -165,8 +165,12 @@ export class TourService {
             if (!tour) {
                 throw new Error(`Tour '${name}' is not found in the database.`);
             }
-            if (!tour.steps.length && tourRegistry.contains(tour.name)) {
-                tour.steps = tourRegistry.get(tour.name).steps;
+            if (!tour.steps.length) {
+                if (tourRegistry.contains(tour.name)) {
+                    tour.steps = tourRegistry.get(tour.name).steps;
+                } else {
+                    tour.onHold = true;
+                }
             }
             return {
                 ...tour,
@@ -255,6 +259,7 @@ export class TourService {
             );
             new TourInteractive(tour).start(this.env, async () => {
                 this.removePointer();
+                pointerState.trigger = undefined;
                 tourState.clear();
                 browser.console.log("tour succeeded");
                 let message = tourConfig.rainbowManMessage || tour.rainbowManMessage;

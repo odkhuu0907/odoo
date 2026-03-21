@@ -83,7 +83,7 @@
         # web assets
         'web.assets_backend': [
             'point_of_sale/static/src/scss/pos_dashboard.scss',
-            'point_of_sale/static/src/backend/tours/point_of_sale.js',
+            'point_of_sale/static/src/tours/point_of_sale.js',
             'point_of_sale/static/src/backend/pos_kanban_view/*',
             'point_of_sale/static/src/backend/pos_payment_provider_cards/*',
             'point_of_sale/static/src/app/hooks/hooks.js',
@@ -224,11 +224,27 @@
         ],
         'point_of_sale.base_tests': [
             "web/static/lib/hoot-dom/**/*",
-            "web_tour/static/src/js/**/*",
-            'web_tour/static/src/tour_utils.js',
             "barcodes/static/tests/legacy/helpers.js",
             "web/static/tests/legacy/helpers/utils.js",
             "web/static/tests/legacy/helpers/cleanup.js",
+            'point_of_sale/static/src/tours/point_of_sale.js',
+
+            "web/static/src/scss/pre_variables.scss",
+            "web/static/lib/bootstrap/scss/_variables.scss",
+            'web/static/lib/bootstrap/scss/_variables-dark.scss',
+            'web/static/lib/bootstrap/scss/_maps.scss',
+            'web/static/src/scss/functions.scss',
+            'web/static/src/scss/bootstrap_overridden.scss',
+            'web/static/src/scss/primary_variables.scss',
+            'web_tour/static/src/scss/**/*',
+            'web_tour/static/src/js/tour_pointer/**/*',
+            'web_tour/static/src/js/utils/**/*',
+            'web_tour/static/src/js/tour_state.js',
+            'web_tour/static/src/js/tour_service.js',
+            'web_tour/static/src/js/tour_recorder/tour_recorder_state.js',
+            'web_tour/static/src/tour_utils.js',
+            'web_tour/static/src/js/onboarding_item.xml',
+            'web/static/lib/dompurify/DOMpurify.js',
         ],
         # Bundle that starts the pos, loaded on /pos/ui
         'point_of_sale.assets_prod': [

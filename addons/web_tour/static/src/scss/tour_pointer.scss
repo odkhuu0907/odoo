@@ -54,7 +54,7 @@
 
     --TourPointer__translate-x: 0;
     --TourPointer__translate-y: 0;
-    
+
     max-width: 270px;
     border: var(--TourPointer__border-width) solid transparent;
 
@@ -89,12 +89,12 @@
                 var(--TourPointer__reveal-animation);
         }
     }
-    
+
     .o_tour_pointer_content {
         transition: color 0s ease var(--TourPointer__expand-duration);
-        line-height: $line-height-base;
-        @include font-size($font-size-base);
-        font-family: $font-family-sans-serif;
+        line-height: $o-line-height-base;
+        @include font-size($o-font-size-base);
+        font-family: $o-font-family-sans-serif;
         font-weight: normal;
     }
 

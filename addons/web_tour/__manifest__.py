@@ -35,6 +35,7 @@ Odoo Web tours.
             'web_tour/static/src/js/tour_recorder/tour_recorder_state.js',
             'web_tour/static/src/tour_utils.js',
             'web_tour/static/src/js/onboarding_item.xml',
+            'web/static/lib/dompurify/DOMpurify.js',
         ],
         'web.assets_unit_tests': [
             ('include', 'web_tour.recorder'),
