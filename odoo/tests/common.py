@@ -39,7 +39,6 @@ from datetime import datetime
 from functools import cache, partial, wraps
 from itertools import islice, zip_longest
 from textwrap import shorten
-from typing import TYPE_CHECKING
 from unittest import TestResult
 from unittest.mock import Mock, _patch, patch
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
@@ -84,8 +83,6 @@ from . import case, test_cursor
 from odoo.addons.base.models import ir_actions_report
 
 if typing.TYPE_CHECKING:
-    from collections.abc import Iterable
-if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from .result import OdooTestResult
@@ -180,10 +177,15 @@ def flushing_cursor(cr: Cursor):
         yield
         return
 
-    registry = cr.transaction.registry
-    if registry.cache_invalidated:
-        registry.signal_changes()
-    cr.transaction.clear()
+    state_stack, closing = cr.transaction._state_stack, cr._closing
+    try:
+        cr._closing = True
+        cr.transaction._state_stack = []
+        with cr.transaction.committing():
+            pass  # no real commit
+    finally:
+        cr.transaction._state_stack = state_stack
+        cr._closing = closing
 
     yield
 
@@ -1063,6 +1065,13 @@ class BaseCase(case.TestCase):
             return BinaryBytes(f.read())
 
     @classmethod
+    def drop_ormcaches(cls) -> None:
+        """ Remove all data in ORM caches without signaling, just like in a new Registry. """
+        _logger.debug("Clearing all ORM caches")
+        for lru in cls.registry._Registry__caches.values():
+            lru.clear()
+
+    @classmethod
     def _registry_test_mode_patches(cls, *, cr: Cursor, registry: Registry):
         """
         Returns the patches required for entering registry test mode.
@@ -1072,13 +1081,13 @@ class BaseCase(case.TestCase):
             return test_cursor.TestCursor(
                 cr, _registry_test_lock, readonly and cls._registry_readonly_enabled
             )
+
         return [
             # New cursor should point to the test's cursor
             patch.object(registry, 'cursor', _patched_cursor),
             # Disable locking and signaling
             patch.object(Registry, '_lock', DummyRLock()),
-            patch.object(registry, 'setup_signaling', return_value=None), #noop
-            patch.object(registry, 'check_signaling', return_value=registry),
+            patch.object(registry, 'setup_signaling', return_value=None),  # noop
         ]
 
     @classmethod
@@ -1292,7 +1301,6 @@ class Approx:  # noqa: PLW1641
         return self.cmp(self.value, other) == 0
 
 
-
 class TransactionCase(BaseCase):
     """ Test class in which all test methods are run in a single transaction,
     but each test method is run in a sub-transaction managed by a savepoint.
@@ -1306,7 +1314,7 @@ class TransactionCase(BaseCase):
     After being run, each test method cleans up the record cache and the
     registry cache. However, there is no cleanup of the registry models and
     fields. If a test modifies the registry (custom models and/or fields), it
-    should prepare the necessary cleanup (`self.registry.reset_changes()`).
+    should prepare the necessary cleanup (`self.env.transaction.will_change_registry()`).
     """
     muted_registry_logger = mute_logger(odoo.orm.registry._logger.name)
     freeze_time = None
@@ -1318,45 +1326,48 @@ class TransactionCase(BaseCase):
         # they can addup during test and take some disc space.
         # since cron are not running during tests, we need to gc manually
         # We need to check the status of the file system outside of the test cursor
-        with Registry(get_db_name()).cursor() as cr:
+        with cls.registry.cursor() as cr:
             gc_env = api.Environment(cr, api.SUPERUSER_ID, {})
             gc_env['ir.attachment']._gc_file_store_unsafe()
 
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.addClassCleanup(cls._gc_filestore)
         cls.registry = Registry(get_db_name())
-        cls.registry_start_invalidated = cls.registry.registry_invalidated
         cls.registry_start_sequence = cls.registry.registry_sequence
-        cls.registry_cache_sequences = dict(cls.registry.cache_sequences)
 
-        def reset_changes():
-            if (cls.registry_start_sequence != cls.registry.registry_sequence) or cls.registry.registry_invalidated:
-                with cls.registry.cursor() as cr:
-                    cls.registry._setup_models__(cr)
-            cls.registry.registry_invalidated = cls.registry_start_invalidated
-            cls.registry.registry_sequence = cls.registry_start_sequence
-            with cls.muted_registry_logger:
-                cls.registry.clear_all_caches()
-            cls.registry.cache_invalidated.clear()
-            cls.registry.cache_sequences = cls.registry_cache_sequences
-        cls.addClassCleanup(reset_changes)
+        def reset_registry_changes(*a, drop_caches=False, **kw):
+            registry = cls.registry
+            with contextlib.closing(registry.cursor(readonly=True)) as cr:
+                setup_registry = cls.registry_start_sequence != registry.registry_sequence
+                seq, _cache_sequences = registry.get_sequences(cr)
+                cls.registry_start_sequence = registry.registry_sequence = seq
+                if setup_registry:
+                    _logger.info("Setup registry models during testing")
+                    registry._setup_models__(cr)
+            if drop_caches:
+                cls.drop_ormcaches()
+            return registry
 
-        def signal_changes():
-            if not cls.registry.ready:
-                _logger.info('Skipping signal changes during tests')
-                return
-            if cls.registry.registry_invalidated or cls.registry.cache_invalidated:
-                _logger.info('Simulating signal changes during tests')
-            if cls.registry.registry_invalidated:
+        cls.startClassPatcher(patch.object(Registry, 'new', reset_registry_changes))
+        cls.addClassCleanup(cls._gc_filestore)
+        cls.addClassCleanup(reset_registry_changes, drop_caches=True)
+
+        def test_signal_changes(cr, names):
+            if 'registry' in names:
+                if not cls.registry.ready:
+                    _logger.info('Skipping signal registry changes during tests')
+                    return
+                _logger.info('Simulating signal registry changes during tests')
                 cls.registry.registry_sequence += 1
-            for cache_name in cls.registry.cache_invalidated or ():
-                cls.registry.cache_sequences[cache_name] += 1
-            cls.registry.registry_invalidated = False
-            cls.registry.cache_invalidated.clear()
+                for key, seq in cls.registry._last_sequences.items():
+                    cls.registry._last_sequences[key] = seq + 1
+            elif names:
+                _logger.debug('Simulating signal changes during tests')
+                for name in names:
+                    cls.registry._last_sequences[name] += 1
 
-        cls._signal_changes_patcher = patch.object(cls.registry, 'signal_changes', signal_changes)
+        cls._signal_changes_patcher = patch.object(cls.registry, '_signal_changes', test_signal_changes)
         cls.startClassPatcher(cls._signal_changes_patcher)
 
         cls.cr = cls.registry.cursor()
@@ -1409,7 +1420,7 @@ class TransactionCase(BaseCase):
 
         self.addCleanup(_check_registry_lock)
 
-        self.addCleanup(self.muted_registry_logger(self.registry.clear_all_caches))
+        self.addCleanup(self.drop_ormcaches)
 
         # flush everything in setUpClass before introducing a savepoint
         cr = self.cr
@@ -1483,8 +1494,7 @@ class SingleTransactionCase(BaseCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.registry = Registry(get_db_name())
-        cls.addClassCleanup(cls.registry.reset_changes)
-        cls.addClassCleanup(cls.registry.clear_all_caches)
+        cls.addClassCleanup(cls.drop_ormcaches)
 
         cls.cr = cls.registry.cursor()
         cls.addClassCleanup(typing.cast('Cursor', cls.cr).close)

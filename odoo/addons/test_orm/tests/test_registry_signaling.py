@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # Part of Odoo. See LICENSE file for full copyright and licensing details.
 import json
 import logging
@@ -16,7 +15,6 @@ from odoo.tests.common import BaseCase, HttpCase, TransactionCase
 from odoo.tests.test_cursor import TestCursor
 from odoo.tools.misc import config
 from odoo.tools.cache import get_cache_key_counter
-from threading import Thread, Barrier
 
 ADMIN_USER_ID = common.ADMIN_USER_ID
 
@@ -29,7 +27,7 @@ class TestOrmCache(TransactionCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        if cls.registry.registry_invalidated:
+        if cls.env.transaction._registry_invalidated:
             raise AssertionError('Registry should not be invalidated when starting this test')
         if cls.registry.cache_invalidated:
             raise AssertionError('Cache should not be invalidated when starting this test')
@@ -86,70 +84,28 @@ class TestOrmCache(TransactionCase):
         self.env.registry.clear_cache()
         self.env.registry.clear_cache('templates')
         self.assertEqual(self.env.registry.cache_invalidated, {'default', 'templates'})
-        self.env.registry.reset_changes()
+        self.env.transaction.reset()
         self.assertEqual(self.env.registry.cache_invalidated, set())
         self.env.registry.clear_cache('assets')
         self.assertEqual(self.env.registry.cache_invalidated, {'assets'})
-        self.env.registry.reset_changes()
+        self.env.transaction.reset()
         self.assertEqual(self.env.registry.cache_invalidated, set())
-
-    def test_invalidation_thread_local(self):
-        # this test ensures that the registry.cache_invalidated set is thread local
-
-        caches = ['default', 'templates', 'assets']
-        nb_treads = len(caches)
-
-        # use barriers to ensure threads synchronization
-        sync_clear_cache = Barrier(nb_treads, timeout=5)
-        sync_assert_equal = Barrier(nb_treads, timeout=5)
-        sync_reset = Barrier(nb_treads, timeout=5)
-
-        operations = []
-        def run(cache):
-            self.assertEqual(self.env.registry.cache_invalidated, set())
-
-            self.env.registry.clear_cache(cache)
-            operations.append('clear_cache')
-            sync_clear_cache.wait()
-
-            self.assertEqual(self.env.registry.cache_invalidated, {cache})
-            operations.append('assert_contains')
-            sync_assert_equal.wait()
-
-            self.env.registry.reset_changes()
-            operations.append('reset_changes')
-            sync_reset.wait()
-
-            self.assertEqual(self.env.registry.cache_invalidated, set())
-            operations.append('assert_empty')
-
-        # run all threads
-        threads = []
-        for cache in caches:
-            threads.append(Thread(target=run, args=(cache,)))
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join()
-
-        # ensure that the threads operations where executed in the expected order
-        self.assertEqual(
-            operations,
-            ['clear_cache'] * nb_treads +
-            ['assert_contains'] * nb_treads +
-            ['reset_changes'] * nb_treads +
-            ['assert_empty'] * nb_treads
-        )
 
     def test_signaling_01_single(self):
         self.assertFalse(self._registry_patched)
-        self.registry.cache_invalidated.clear()
+        transaction = self.env.transaction
         registry = self.registry
-        old_sequences = dict(registry.cache_sequences)
+        registry.cache_invalidated.clear()
+        # flush once to set the nextval from the sequence
+        registry.clear_cache('assets')
+        transaction.flush_signaling()
+        transaction.reset()
+        old_sequences = dict(registry._last_sequences)
+
         with self.assertLogs('odoo.registry') as logs:
             registry.cache_invalidated.add('assets')
             self.assertEqual(registry.cache_invalidated, {'assets'})
-            registry.signal_changes()
+            transaction.flush_signaling()
             self.assertFalse(registry.cache_invalidated)
 
         self.assertEqual(
@@ -159,19 +115,19 @@ class TestOrmCache(TransactionCase):
 
         for key, value in old_sequences.items():
             if key == 'assets':
-                self.assertEqual(value + 1, registry.cache_sequences[key], "Assets cache sequence should have changed")
+                self.assertEqual(value + 1, registry._last_sequences[key], "Assets cache sequence should have changed")
             else:
-                self.assertEqual(value, registry.cache_sequences[key], "other registry sequence shouldn't have changed")
+                self.assertEqual(value, registry._last_sequences[key], "other registry sequence shouldn't have changed")
 
         with self.assertNoLogs(None, None):  # the registry sequence should be up to date on the same worker
-            registry.check_signaling()
+            transaction.reset()
 
         # simulate other worker state
 
-        registry.cache_sequences.update(old_sequences)
+        registry._last_sequences.update(old_sequences)
 
         with self.assertLogs() as logs:
-            registry.check_signaling()
+            transaction.reset()
         self.assertEqual(
             logs.output,
             ["INFO:odoo.registry:Invalidating caches after database signaling: ['assets', 'templates.cached_values']"],
@@ -179,14 +135,21 @@ class TestOrmCache(TransactionCase):
 
     def test_signaling_01_multiple(self):
         self.assertFalse(self._registry_patched)
-        self.registry.cache_invalidated.clear()
+        transaction = self.env.transaction
         registry = self.registry
-        old_sequences = dict(registry.cache_sequences)
+        registry.cache_invalidated.clear()
+        # flush once to set the nextval from the sequence
+        registry.clear_cache('default')
+        registry.clear_cache('assets')
+        transaction.flush_signaling()
+        transaction.reset()
+        old_sequences = dict(registry._last_sequences)
+
         with self.assertLogs('odoo.registry') as logs:
             registry.cache_invalidated.add('assets')
             registry.cache_invalidated.add('default')
             self.assertEqual(registry.cache_invalidated, {'assets', 'default'})
-            registry.signal_changes()
+            transaction.flush_signaling()
             self.assertFalse(registry.cache_invalidated)
 
         self.assertEqual(
@@ -198,19 +161,19 @@ class TestOrmCache(TransactionCase):
 
         for key, value in old_sequences.items():
             if key in ('assets', 'default'):
-                self.assertEqual(value + 1, registry.cache_sequences[key], "Assets and default cache sequence should have changed")
+                self.assertEqual(value + 1, registry._last_sequences[key], "Assets and default cache sequence should have changed")
             else:
-                self.assertEqual(value, registry.cache_sequences[key], "other registry sequence shouldn't have changed")
+                self.assertEqual(value, registry._last_sequences[key], "other registry sequence shouldn't have changed")
 
         with self.assertNoLogs(None, None):  # the registry sequence should be up to date on the same worker
-            registry.check_signaling()
+            transaction.reset()
 
         # simulate other worker state
 
-        registry.cache_sequences.update(old_sequences)
+        registry._last_sequences.update(old_sequences)
 
         with self.assertLogs() as logs:
-            registry.check_signaling()
+            transaction.reset()
         self.assertEqual(
             logs.output,
             ["INFO:odoo.registry:Invalidating caches after database signaling: ['assets', 'default', 'templates.cached_values']"],

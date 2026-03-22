@@ -22,7 +22,7 @@ from odoo.tools.func import deprecated
 from odoo.tools.translate import get_translation, get_translated_module, LazyGettext
 from odoo.tools.misc import StackMap, SENTINEL
 
-from .registry import Registry
+from .registry import Registry, _CACHES_BY_KEY
 from .query import Query
 from .utils import SUPERUSER_ID
 
@@ -34,6 +34,7 @@ if typing.TYPE_CHECKING:
     from .types import BaseModel, Field
 
 _logger = logging.getLogger('odoo.api')
+_logger_signaling = logging.getLogger('odoo.registry')
 
 MAX_FIXPOINT_ITERATIONS = 10
 ENVS_SIZE = 20  # used as a reference size in a transaction's environments
@@ -67,11 +68,13 @@ class Environment(Mapping[str, "BaseModel"]):
         transaction = cr.transaction
         if transaction is None:
             transaction = cr.transaction = Transaction(Registry(cr.dbname))
+            transaction._check_signaling(cr)
 
-        # if env already exists, return it
-        env = transaction.lookup_env(uid, context, su)
-        if env is not None:
-            return env
+        else:
+            # if env already exists, return it
+            env = transaction.lookup_env(uid, context, su)
+            if env is not None:
+                return env
 
         # otherwise create environment, and add it in the set
         self = object.__new__(cls)
@@ -564,7 +567,8 @@ class Transaction:
     """ A object holding ORM data structures for a transaction. """
     __slots__ = (
         '_Transaction__file_open_tmp_paths',
-        '_cache', '_recent_envs', '_registry_sequence',
+        '_cache', '_recent_envs',
+        '_registry_invalidated', '_registry_sequence',
         '_state_stack', '_weak_envs',
         'access_read', 'default_env',
         'field_data', 'field_data_patches', 'field_dirty',
@@ -580,6 +584,7 @@ class Transaction:
 
         # default environment (for flushing)
         self.default_env: Environment | None = None
+        self._registry_invalidated: int = 0
         self._registry_sequence = registry.registry_sequence
         # transaction state manipulated by savepoints
         self._state_stack: list[TransactionState] = []
@@ -705,6 +710,74 @@ class Transaction:
                 Environment(env.cr, public_user.id, {}).flush_all()
                 break
 
+    def _check_signaling(self, cr: BaseCursor):
+        registry = self.registry
+        if not registry.ready:
+            _logger_signaling.debug("%s: skip check signaling, registry not ready", self.registry.db_name)
+            return
+
+        db_registry_sequence, db_cache_sequences = registry.get_sequences(cr)
+        changes = ''
+        # Check if the model registry must be reloaded
+        registry_sequence = registry.registry_sequence
+        if registry_sequence != db_registry_sequence:
+            _logger_signaling.info("Reloading the model registry after database signaling.")
+            self.registry = registry = Registry.new(registry.db_name)
+            if _logger_signaling.isEnabledFor(logging.DEBUG):
+                changes += "[Registry - %s -> %s]" % (registry_sequence, db_registry_sequence)
+        # Check if the model caches must be invalidated.
+        else:
+            invalidated = set()
+            for cache_name, expected_sequence in db_cache_sequences.items():
+                cache_sequence = registry._last_sequences[cache_name]
+                if cache_sequence == expected_sequence:
+                    continue
+                registry._last_sequences[cache_name] = expected_sequence
+                for name in _CACHES_BY_KEY[cache_name]:
+                    if '.' in name:
+                        registry._last_sequences[name] = expected_sequence
+                    invalidated.add(name)
+                if _logger_signaling.isEnabledFor(logging.DEBUG):
+                    changes += "[Cache %s - %s -> %s]" % (cache_name, cache_sequence, expected_sequence)
+            self.registry.cache_invalidated.clear()
+            if invalidated:
+                _logger_signaling.info("Invalidating caches after database signaling: %s", sorted(invalidated))
+                caches = self.registry._Registry__caches
+                for name in sorted(invalidated):
+                    caches[name].clear()
+        if changes:
+            _logger_signaling.debug("Multiprocess signaling check: %s", changes)
+
+    def will_change_registry(self) -> None:
+        """ Invaliate the current registry.
+
+        Note: registry changes are not thread-safe.
+        """
+        self._registry_invalidated += 1
+
+    def _reset_registry_change(self):
+        # check if need to re-setup
+        if not self._registry_invalidated:
+            return
+
+        for env in self.envs:
+            cr = env.cr
+            break
+        else:
+            raise RuntimeError("resetting registry changes, but no cursor found!")
+
+        # retrieve the latest registry sequence to avoid recreating the
+        # registry while checking signaling
+        registry = self.registry
+        new_sequence, _caches = registry.get_sequences(cr)
+        # if we are executing post-rollback and the registry sequence changed,
+        # skip resetup of the registry, a new one will be created
+        if cr._closing and registry.registry_sequence != new_sequence:
+            return
+        registry.registry_sequence = self._registry_sequence = new_sequence
+        registry._setup_models__(cr)
+        self._registry_invalidated = 0  # mark transaction with valid registry
+
     def clear_access_cache(self, model_name: str = '') -> None:
         """ Clear the access cache for record rule checks. """
         # clear each context separately because it is cached in Environment
@@ -713,6 +786,18 @@ class Transaction:
                 context_dict.pop(model_name, None)
             else:
                 context_dict.clear()
+
+    def invalidate_field_data(self) -> None:
+        """ Invalidate the cache of all the fields.
+
+        This operation is unsafe by default, and must be used with care.
+        Indeed, invalidating a dirty field on a record may lead to an error,
+        because doing so drops the value to be written in database.
+        """
+        self.field_data.clear()
+        # reset Field._get_cache()
+        for env in self.envs:
+            env.__dict__.pop('_field_cache_memo', None)
 
     def clear(self):
         """ Clear the caches and pending computations and updates in the transactions. """
@@ -726,33 +811,77 @@ class Transaction:
             env.cr.cache.clear()
             break  # all envs of the transaction share the same cursor
 
-    def reset(self) -> None:
-        """ Reset the transaction.  This clears the transaction, and reassigns
-            the registry on all its environments.  This operation is strongly
-            recommended after reloading the registry.
+    def reset(self, *, skip_reset_registry=False) -> None:
+        """ Reset the transaction.
+        This clears the transaction, and reassigns the registry on all its
+        environments. This operation is strongly recommended after reloading
+        the registry; this is done automatically after a commit or rollback.
+
+        :param skip_reset_registry: Do not reset changes to the registry,
+            just set the currently known registry on the Transaction.
         """
         # get the registry and rebuild the stack of states
+        if skip_reset_registry:
+            self._registry_invalidated = 0
+        else:
+            self._reset_registry_change()
+
         self.registry = Registry(self.registry.db_name)
         self._registry_sequence = self.registry.registry_sequence
         self._state_stack = [
             TransactionState(
                 default_env=state.default_env,
+                registry_invalidated=self._registry_invalidated,
                 registry_sequence=self._registry_sequence,
             ) for state in self._state_stack]
 
+        cr = None
         for env in self.envs:
             reset_cached_properties(env)
+            cr = env.cr
         self.access_read.clear()
         # make all environments weak
         self._recent_envs.clear()
         self.clear()
+        # recheck signaling for the ormcache
+        if cr is not None and not cr._closing:
+            self._check_signaling(cr)
 
     @contextmanager
     def committing(self):
         """ Context for committing the connection. """
         assert not self._state_stack, "Pending savepoints not released, cannot commit!"
+        registry = self.registry
+        for env in self.envs:
+            cr = env.cr
+            cr.flush()  # first flush remaining changes
+
+            # TODO move cache invalidation to transaction
+            names = set()
+            if self._registry_invalidated:
+                names.add('registry')
+            for cache_name in self.registry.cache_invalidated:
+                if '.' not in cache_name:
+                    names.add(cache_name)
+                registry._last_sequences[cache_name] += 1
+            self.registry._signal_changes(cr, names)
+            self.registry.cache_invalidated.clear()
+            break
+        else:
+            _logger_signaling.warning("no cursor to flush signaling", stack_info=True)
+
         yield
-        self.clear()
+
+        closing = False  # no need to reset if we are closing
+        for env in self.envs:
+            closing = env.cr._closing
+            break
+        if closing:
+            self.clear()
+        else:
+            # skip resetting the registry because the transaction should
+            # re-setup the registry correctly
+            self.reset(skip_reset_registry=True)
 
     @contextmanager
     def rollbacking(self):
@@ -766,6 +895,7 @@ class Transaction:
         self.flush()
         self._state_stack.append(TransactionState(
             default_env=self.default_env,
+            registry_invalidated=self._registry_invalidated,
             registry_sequence=self._registry_sequence,
         ))
 
@@ -780,31 +910,32 @@ class Transaction:
         if self._state_stack:
             state = self._state_stack[-1]
             self.default_env = state.default_env
-        if self.registry.registry_sequence != self._registry_sequence:
+            registry_invalidated = state.registry_invalidated
+        else:
+            registry_invalidated = 0
+
+        closing = False  # no need to reset if we are closing
+        for env in self.envs:
+            closing = env.cr._closing
+            break
+        if not closing and self.registry.registry_sequence != self._registry_sequence:
             # registry changed, reset the transaction
             self.reset()
+            self._registry_invalidated = registry_invalidated
             return
 
         self.clear()
         for env in self.envs:
             reset_cached_properties(env)
-
-    def invalidate_field_data(self) -> None:
-        """ Invalidate the cache of all the fields.
-
-        This operation is unsafe by default, and must be used with care.
-        Indeed, invalidating a dirty field on a record may lead to an error,
-        because doing so drops the value to be written in database.
-        """
-        self.field_data.clear()
-        # reset Field._get_cache()
-        for env in self.envs:
-            env.__dict__.pop('_field_cache_memo', None)
+        if self._registry_invalidated != registry_invalidated:
+            self._reset_registry_change()
+            self._registry_invalidated = registry_invalidated
 
 
 class TransactionState(typing.NamedTuple):
     """ The state of the transaction that can be stacked for savepoint operations. """
     default_env: Environment | None
+    registry_invalidated: int
     registry_sequence: int
 
 

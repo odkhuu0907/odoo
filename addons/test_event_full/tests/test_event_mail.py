@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from unittest.mock import patch
 
 from odoo.addons.test_event_full.tests.common import TestEventFullCommon, TestEventMailCommon
-from odoo.tests import tagged, users
+from odoo.tests import flushing_cursor, tagged, users
 from odoo.tools import formataddr
 
 
@@ -153,6 +153,7 @@ class TestEventMailSchedule(TestEventMailCommon):
         EventMail = type(self.env['event.mail'])
         exec_origin = EventMail._execute_event_based_for_registrations
         with (
+            flushing_cursor(self.cr),  # signal ICP
             patch.object(
                EventMail, '_execute_event_based_for_registrations', autospec=True, wraps=EventMail, side_effect=exec_origin,
             ) as mock_exec,

@@ -8,7 +8,7 @@ from odoo.exceptions import AccessDenied, AccessError
 from odoo.http.requestlib import _request_stack
 from odoo.service import common as auth
 from odoo.service import model
-from odoo.tests import common, tagged
+from odoo.tests import common, flushing_cursor, tagged
 from odoo.tools import DotDict, mute_logger
 
 from odoo.addons.base.tests.common import SavepointCaseWithUserDemo
@@ -311,39 +311,40 @@ class TestAPIKeys(common.HttpCase):
         in_ten_minutes = datetime.datetime.now() + datetime.timedelta(minutes=10)
         in_twenty_minutes = datetime.datetime.now() + datetime.timedelta(minutes=20)
 
-        # an API key can be used to create a new one
-        key2 = model.dispatch('execute_kw', [
-            self.env.cr.dbname, self._user.id, key,
-            'res.users.apikeys', 'generate', [key, None, 'Second key', in_ten_minutes]
-        ])
-
-        apikeys = self.env['res.users.apikeys'].search([('user_id', '=', self._user.id)])
-        self.assertIn(apikey, apikeys)
-        self.assertRecordValues(apikeys - apikey, [
-            {'name': 'Second key', 'scope': False, 'expiration_date': in_ten_minutes},
-        ])
-
-        # the new key can be used to create a new one
-        model.dispatch('execute_kw', [
-            self.env.cr.dbname, self._user.id, key2,
-            'res.users.apikeys', 'generate', [key2, 'api', 'Third key', in_twenty_minutes]
-        ])
-
-        # revoke the previous one
-        model.dispatch('execute_kw', [
-            self.env.cr.dbname, self._user.id, key2,
-            'res.users.apikeys', 'revoke', [key2]
-        ])
-
-        # the second key is now revoked
-        with self.assertRaises(AccessDenied):
-            model.dispatch('execute_kw', [
-                self.env.cr.dbname, self._user.id, key2,
-                'res.users', 'context_get', []
+        with flushing_cursor(self.env.cr):
+            # an API key can be used to create a new one
+            key2 = model.dispatch('execute_kw', [
+                self.env.cr.dbname, self._user.id, key,
+                'res.users.apikeys', 'generate', [key, None, 'Second key', in_ten_minutes]
             ])
 
-        apikeys = self.env['res.users.apikeys'].search([('user_id', '=', self._user.id)])
-        self.assertIn(apikey, apikeys)
-        self.assertRecordValues(apikeys - apikey, [
-            {'name': 'Third key', 'scope': 'api', 'expiration_date': in_twenty_minutes},
-        ])
+            apikeys = self.env['res.users.apikeys'].search([('user_id', '=', self._user.id)])
+            self.assertIn(apikey, apikeys)
+            self.assertRecordValues(apikeys - apikey, [
+                {'name': 'Second key', 'scope': False, 'expiration_date': in_ten_minutes},
+            ])
+
+            # the new key can be used to create a new one
+            model.dispatch('execute_kw', [
+                self.env.cr.dbname, self._user.id, key2,
+                'res.users.apikeys', 'generate', [key2, 'api', 'Third key', in_twenty_minutes]
+            ])
+
+            # revoke the previous one
+            model.dispatch('execute_kw', [
+                self.env.cr.dbname, self._user.id, key2,
+                'res.users.apikeys', 'revoke', [key2]
+            ])
+
+            # the second key is now revoked
+            with self.assertRaises(AccessDenied):
+                model.dispatch('execute_kw', [
+                    self.env.cr.dbname, self._user.id, key2,
+                    'res.users', 'context_get', []
+                ])
+
+            apikeys = self.env['res.users.apikeys'].search([('user_id', '=', self._user.id)])
+            self.assertIn(apikey, apikeys)
+            self.assertRecordValues(apikeys - apikey, [
+                {'name': 'Third key', 'scope': 'api', 'expiration_date': in_twenty_minutes},
+            ])
