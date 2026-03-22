@@ -65,6 +65,18 @@ export class StyleInfo extends Map {
         );
         return new StyleInfo(styleInfoEntries);
     }
+    applyOnElement(element) {
+        if (element?.nodeType !== Node.ELEMENT_NODE) {
+            return;
+        }
+        for (const propertyName of this.keys()) {
+            element.style.setProperty(
+                propertyName,
+                this.getPropertyValue(propertyName),
+                this.getPropertyPriority(propertyName)
+            );
+        }
+    }
 }
 
 export class ComputedStyle {

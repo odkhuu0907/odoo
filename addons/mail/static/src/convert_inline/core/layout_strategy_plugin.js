@@ -49,11 +49,15 @@ export class LayoutStrategyPlugin extends Plugin {
             if (!this.delegateTo("apply_layout_strategy_overrides", nodeAnalysis)) {
                 // Define default layout strategy (use an exact clone in the final render)
                 nodeInfo.defineLayoutStrategy({ strategy: LayoutStrategyPlugin.id });
+                nodeAnalysis.styleInfo?.applyOnElement(nodeInfo.fragment.firstElementChild);
             }
             console.log(nodeAnalysis, nodeAnalysis.nodeInfo.strategy.replace("Strategy", ""));
         }
     }
 
+    // TODO EGGMAIL: is it possible that some attributes from the templateNode
+    // should be moved on a layout strategy node? If so, maybe we should
+    // get "attributeInfo" from nodeAnalysis, like for styleInfo?
     processAttributes(templateNode, nodeInfo) {
         if (templateNode.nodeType !== Node.ELEMENT_NODE) {
             return;
@@ -123,7 +127,7 @@ export class LayoutStrategyPlugin extends Plugin {
                 );
             },
         });
-        nodeAnalysis.styleInfo = filteredStyleInfo;
+        nodeAnalysis.styleInfo = filteredStyleInfo.toSorted();
         return nodeAnalysis;
     }
 }

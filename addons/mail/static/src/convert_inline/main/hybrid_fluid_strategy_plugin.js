@@ -54,7 +54,8 @@ export class HybridFluidStrategyPlugin extends Plugin {
         return isHybridFluidCandidate;
     }
 
-    buildFragment({ nodeInfo }) {
+    buildFragment(nodeAnalysis) {
+        const { nodeInfo, styleInfo } = nodeAnalysis;
         const desktopBlock = this.getLayoutBlock(nodeInfo.referenceNode, DESKTOP);
         const rows = [];
         // TODO EGGMAIL: some values for text-align are not supported
@@ -115,6 +116,7 @@ export class HybridFluidStrategyPlugin extends Plugin {
         }
         const fragment = this.config.referenceDocument.createDocumentFragment();
         const templateNode = this.createTemplateNode(nodeInfo);
+        styleInfo?.applyOnElement(templateNode);
         templateNode.append(...rows.map((row) => row.renderToFragment()));
         fragment.append(templateNode);
         nodeInfo.fragment = fragment;
