@@ -73,6 +73,7 @@ export class Many2ManyTagsAvatarFieldPopover extends Many2ManyTagsAvatarField {
     static template = "web.Many2ManyTagsAvatarFieldPopover";
     static props = {
         ...Many2ManyTagsAvatarField.props,
+        specification: Object,
         close: { type: Function },
     };
 
@@ -112,10 +113,14 @@ export class KanbanMany2ManyTagsAvatarField extends Many2ManyTagsAvatarField {
 
     setup() {
         super.setup();
-        this.popover = usePopover(Many2ManyTagsAvatarFieldPopover, {
+        this.popover = usePopover(this.popoverClass, {
             popoverClass: "o_m2m_tags_avatar_field_popover",
             closeOnClickAway: (target) => !target.closest(".modal"),
         });
+    }
+
+    get popoverClass() {
+        return Many2ManyTagsAvatarFieldPopover;
     }
 
     get canDisplayQuickAssignAvatar() {
@@ -123,7 +128,7 @@ export class KanbanMany2ManyTagsAvatarField extends Many2ManyTagsAvatarField {
     }
 
     get popoverProps() {
-        const props = { ...this.props };
+        const props = { ...this.props, specification: this.specification };
         delete props.isEditable;
         delete props.relation;
         return props;
