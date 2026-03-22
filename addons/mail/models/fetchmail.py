@@ -245,7 +245,14 @@ odoo_mailgate: "|/path/to/odoo-mailgate.py --host=localhost -u %(uid)d -p PASSWO
     def _fetch_mails(self, **kw):
         """ Method called by cron to fetch mails from servers """
         assert self.env.context.get('cron_id') == self.env.ref('mail.ir_cron_mail_gateway_action').id, "Meant for cron usage only"
-        self.search(MAIL_SERVER_DOMAIN)._fetch_mail(**kw)
+        # We sort by priority first (lowest first).
+        # Then by error_date DESC:
+        #   - NULLS FIRST (Healthy servers with no recorded errors go first)
+        #   - Recent errors (recent dates) go before old errors (old dates)
+        # Then by date ASC (oldest first), date is updated after server is processed by cron
+        # This ensures that the fetchmail servers are rotated for each job run
+        custom_order = 'priority asc, error_date desc nulls first, date asc nulls first, id asc'
+        self.search(MAIL_SERVER_DOMAIN, order=custom_order)._fetch_mail(**kw)
         if not self.search_count(MAIL_SERVER_DOMAIN):
             # no server is active anymore
             self.env['ir.cron']._commit_progress(deactivate=True)
@@ -259,6 +266,8 @@ odoo_mailgate: "|/path/to/odoo-mailgate.py --host=localhost -u %(uid)d -p PASSWO
         servers = self.with_context(fetchmail_cron_running=True)
         total_remaining = len(servers)  # number of remaining messages + number of unchecked servers
         self.env['ir.cron']._commit_progress(remaining=total_remaining)
+        _logger.info("Fetchmail servers (in order) to process %s", servers.mapped('name'))
+        new_server_error_this_run = False
 
         for server in servers:
             total_remaining -= 1  # the server is checked
@@ -291,14 +300,12 @@ odoo_mailgate: "|/path/to/odoo-mailgate.py --host=localhost -u %(uid)d -p PASSWO
                     total_remaining -= 1
                     try:
                         thread_process_message(message=message)
-                        remaining_time = MailThread.env['ir.cron']._commit_progress(1)
                     except Exception:  # noqa: BLE001
                         MailThread.env.cr.rollback()
                         failed += 1
                         _logger.info('Failed to process mail from %s server %s.', *server_type_and_name, exc_info=True)
-                        remaining_time = MailThread.env['ir.cron']._commit_progress()
                     server_connection.handled_message(message_num)
-                    if count >= batch_limit or not remaining_time:
+                    if count >= batch_limit:
                         break
                 server.error_date = False
                 server.error_message = False
@@ -306,9 +313,10 @@ odoo_mailgate: "|/path/to/odoo-mailgate.py --host=localhost -u %(uid)d -p PASSWO
                 result_exception = e
                 _logger.info("General failure when trying to fetch mail from %s server %s.", *server_type_and_name, exc_info=True)
                 if not server.error_date:
+                    new_server_error_this_run = True
                     server.error_date = fields.Datetime.now()
                     server.error_message = exception_to_unicode(e)
-                elif server.error_date < fields.Datetime.now() - MAIL_SERVER_DEACTIVATE_TIME:
+                elif server.error_date and server.error_date < fields.Datetime.now() - MAIL_SERVER_DEACTIVATE_TIME:
                     message = "Deactivating fetchmail %s server %s (too many failures)" % server_type_and_name
                     server.set_draft()
                     server.env['ir.cron']._notify_admin(message)
@@ -326,8 +334,15 @@ odoo_mailgate: "|/path/to/odoo-mailgate.py --host=localhost -u %(uid)d -p PASSWO
             # updated for messages using another transaction. Without a commit
             # before updating the progress, we would have a serialization error.
             self.env.cr.commit()
-            if not self.env['ir.cron']._commit_progress(remaining=total_remaining):
+            # checked server, so one unit of work done (even if no messages fetched on server)
+            self.env['ir.cron']._commit_progress(1, remaining=total_remaining)
+            # We break early (and restart cron job if needed based on progress), when
+            # at least one server had a new connection error (after running fine before) and
+            # if one server hit the batch_limit
+            # We will rely on the MIN_RUNS_PER_JOB loops in ir_cron to break the cron job if needed
+            if new_server_error_this_run or count >= batch_limit:
                 break
+
         return result_exception
 
     def _get_connection_type(self):
