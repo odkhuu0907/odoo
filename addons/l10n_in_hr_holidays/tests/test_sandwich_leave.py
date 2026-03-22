@@ -75,11 +75,17 @@ class TestSandwichLeave(TransactionCase):
             'requires_allocation': False,
             'count_as': 'absence',
         }])
+        self.rahul_user = self.env["res.users"].with_company(self.indian_company).create({
+            "login": "rahul",
+            "name": "Rahul",
+            "group_ids": [Command.link(self.env.ref("hr_holidays.group_hr_holidays_employee").id)],
+        })
         self.rahul_emp = self.env['hr.employee'].create({
             'name': 'Rahul',
             'country_id': self.env.ref('base.in').id,
             'company_id': self.indian_company.id,
             'resource_calendar_id': self.test_calendar.id,
+            'user_id': self.rahul_user.id,
         })
         self.wednesday_public_holiday = self.env['resource.calendar.leaves'].create({
             'name': 'test public holiday',
@@ -102,7 +108,6 @@ class TestSandwichLeave(TransactionCase):
             'request_date_to': '2025-08-18',
             'state': 'confirm',
         })
-        approved_leave.action_approve()
         self.assertIsNotNone(approved_leave.with_user(self.demo_user).work_entry_type_increases_duration)
 
         approved_leave_without_sl = self.env['hr.leave'].create({
@@ -113,7 +118,6 @@ class TestSandwichLeave(TransactionCase):
             'request_date_to': '2025-12-15',
             'state': 'confirm',
         })
-        approved_leave_without_sl.action_approve()
         self.assertEqual(
             approved_leave_without_sl.with_user(self.demo_user)._get_durations()[approved_leave_without_sl.id][0],
             1
@@ -176,7 +180,7 @@ class TestSandwichLeave(TransactionCase):
 
     @freeze_time('2025-01-15')
     def test_sandwich_leave_friday_sunday(self):
-        holiday_leave = self.env['hr.leave'].create({
+        holiday_leave = self.env['hr.leave'].with_user(self.rahul_user).create({
             'name': 'Test Leave',
             'employee_id': self.rahul_emp.id,
             'work_entry_type_id': self.work_entry_type_day.id,
@@ -188,7 +192,7 @@ class TestSandwichLeave(TransactionCase):
 
     @freeze_time('2025-01-15')
     def test_sandwich_leave_saturday_sunday(self):
-        holiday_leave = self.env['hr.leave'].create({
+        holiday_leave = self.env['hr.leave'].with_user(self.rahul_user).create({
             'name': 'Test Leave',
             'employee_id': self.rahul_emp.id,
             'work_entry_type_id': self.work_entry_type_day.id,
@@ -200,7 +204,7 @@ class TestSandwichLeave(TransactionCase):
 
     @freeze_time('2025-01-15')
     def test_sandwich_leave_saturday(self):
-        holiday_leave = self.env['hr.leave'].create({
+        holiday_leave = self.env['hr.leave'].with_user(self.rahul_user).create({
             'name': 'Test Leave',
             'employee_id': self.rahul_emp.id,
             'work_entry_type_id': self.work_entry_type_day.id,
@@ -212,7 +216,7 @@ class TestSandwichLeave(TransactionCase):
 
     @freeze_time('2025-01-15')
     def test_sandwich_leave_sunday(self):
-        holiday_leave = self.env['hr.leave'].create({
+        holiday_leave = self.env['hr.leave'].with_user(self.rahul_user).create({
             'name': 'Test Leave',
             'employee_id': self.rahul_emp.id,
             'work_entry_type_id': self.work_entry_type_day.id,
@@ -283,7 +287,7 @@ class TestSandwichLeave(TransactionCase):
 
     @freeze_time('2025-01-15')
     def test_sandwich_leave_2days_start_with_public_holidays(self):
-        holiday_leave = self.env['hr.leave'].create({
+        holiday_leave = self.env['hr.leave'].with_user(self.rahul_user).create({
             'name': 'Test Leave',
             'employee_id': self.rahul_emp.id,
             'work_entry_type_id': self.work_entry_type_day.id,
@@ -295,7 +299,7 @@ class TestSandwichLeave(TransactionCase):
 
     @freeze_time('2025-01-15')
     def test_sandwich_leave_public_holidays(self):
-        holiday_leave = self.env['hr.leave'].create({
+        holiday_leave = self.env['hr.leave'].with_user(self.rahul_user).create({
             'name': 'Test Leave',
             'employee_id': self.rahul_emp.id,
             'work_entry_type_id': self.work_entry_type_day.id,
@@ -465,7 +469,7 @@ class TestSandwichLeave(TransactionCase):
             'request_date_from_period': 'am',
             'request_date_to_period': 'pm',
         })
-        after_holiday_leave = self.env['hr.leave'].create({
+        after_holiday_leave = self.env['hr.leave'].with_user(self.rahul_user).create({
             'name': 'Test Leave',
             'employee_id': self.rahul_emp.id,
             'work_entry_type_id': self.work_entry_type_half_day.id,

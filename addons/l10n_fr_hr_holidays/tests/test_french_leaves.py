@@ -3,7 +3,7 @@
 import logging
 
 from datetime import date
-from odoo.tests.common import TransactionCase, tagged
+from odoo.tests.common import TransactionCase, tagged, new_test_user
 
 from zoneinfo import ZoneInfo
 from datetime import datetime, timezone
@@ -22,12 +22,15 @@ class TestFrenchLeaves(TransactionCase):
             'country_id': country_fr.id,
         })
 
+        cls.user_employee = new_test_user(cls.env, login='employee', groups='hr_holidays.group_hr_holidays_employee', company_id=cls.company.id)
+
         cls.employee = cls.env['hr.employee'].create({
             'name': 'Louis',
             'sex': 'male',
             'birthday': '1973-03-29',
             'country_id': country_fr.id,
             'company_id': cls.company.id,
+            'user_id': cls.user_employee.id,
         })
 
         cls.time_off_type = cls.env['hr.work.entry.type'].create({
@@ -133,7 +136,7 @@ class TestFrenchLeaves(TransactionCase):
         self.company.resource_calendar_id = self.base_calendar
         self.employee.resource_calendar_id = employee_calendar
 
-        leave = self.env['hr.leave'].create({
+        leave = self.env['hr.leave'].with_user(self.user_employee).create({
             'name': 'Test',
             'work_entry_type_id': self.time_off_type.id,
             'employee_id': self.employee.id,
@@ -235,7 +238,7 @@ class TestFrenchLeaves(TransactionCase):
         self.company.resource_calendar_id = company_calendar
         self.employee.resource_calendar_id = employee_calendar
 
-        leave = self.env['hr.leave'].create({
+        leave = self.env['hr.leave'].with_user(self.user_employee).create({
             'name': 'Test',
             'work_entry_type_id': self.time_off_type.id,
             'employee_id': self.employee.id,
@@ -284,7 +287,7 @@ class TestFrenchLeaves(TransactionCase):
             ]
         })
 
-        leave_1 = self.env['hr.leave'].create({
+        leave_1 = self.env['hr.leave'].with_user(self.user_employee).create({
             'name': 'Test leave',
             'work_entry_type_id': self.time_off_type.id,
             'employee_id': self.employee.id,
