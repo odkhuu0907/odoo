@@ -126,7 +126,8 @@ class MockedPsycoConnection(_base_PsycoConnection):
 
     def commit(self):
         if self._savepoint is not None:
-            self._savepoint.close(rollback=False)
+            # readonly transaction must rollback the read only flag
+            self._savepoint.close(rollback=self.readonly)
             self._savepoint = None
 
     def rollback(self):

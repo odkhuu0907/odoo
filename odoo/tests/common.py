@@ -1338,7 +1338,7 @@ class TransactionCase(BaseCase):
 
         def reset_registry_changes(*a, drop_caches=False, **kw):
             registry = cls.registry
-            with contextlib.closing(registry.cursor()) as cr:
+            with contextlib.closing(registry.cursor(readonly=True)) as cr:
                 setup_registry = cls.registry_start_sequence != registry.registry_sequence
                 seq, _cache_sequences = registry.get_sequences(cr)
                 cls.registry_start_sequence = registry.registry_sequence = seq
