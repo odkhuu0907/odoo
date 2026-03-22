@@ -13,17 +13,15 @@ export class StylePlugin extends Plugin {
         // TODO EGGMAIL: uncomment when applying mobile media queries based on rules
         // on_parse_layout_with_dimensions_handlers: this.registerCSSRule.bind(this),
         on_reference_content_loaded_handlers: this.registerCSSRules.bind(this),
-        // TODO EGGMAIL NOW: probably remove this for good/refactor, only specific style should
-        // be added, and we should probably let strategies apply the style on their template
-        // template_node_created_handlers: withSequence(
-        //     1,
-        //     this.applyStyleInfoOnTemplateNode.bind(this)
-        // ),
     };
 
     setup() {
         this.layoutToRules = new Map();
         this.elementToInlineStyleInfo = new WeakMap();
+    }
+
+    onLayoutDimensionsUpdated(layoutDimensions) {
+        this.layoutDimensions = layoutDimensions;
     }
 
     /**
@@ -38,10 +36,6 @@ export class StylePlugin extends Plugin {
             this.layoutToRules.set(layoutDimensions, new WeakMap());
         }
         return this.layoutToRules.get(layoutDimensions);
-    }
-
-    onLayoutDimensionsUpdated(layoutDimensions) {
-        this.layoutDimensions = layoutDimensions;
     }
 
     computeRuleInfo(complexSelector, rawRule) {
@@ -175,10 +169,7 @@ export class StylePlugin extends Plugin {
         for (const propertyName of propertyNames) {
             const value = style.getPropertyValue(propertyName);
             if (value) {
-                styleInfo.set(propertyName, {
-                    value,
-                    priority: style.getPropertyPriority(propertyName),
-                });
+                styleInfo.setProperty(propertyName, value, style.getPropertyPriority(propertyName));
             }
         }
         return styleInfo;
@@ -292,27 +283,6 @@ export class StylePlugin extends Plugin {
                     }
                 }
             }
-        }
-    }
-
-    /**
-     * TODO EGGMAIL: remove or adapt depending on usage
-     * When a reference element is cloned, its StyleInfo is inlined on the
-     * clone (templateNode).
-     */
-    applyStyleInfoOnTemplateNode({ nodeInfo, templateNode }) {
-        if (templateNode.nodeType !== Node.ELEMENT_NODE) {
-            // Non-element nodes don't have a style attribute.
-            return;
-        }
-        const referenceNode = nodeInfo.referenceNode;
-        const styleInfo = this.getStyleInfo(referenceNode);
-        for (const propertyName of styleInfo.keys()) {
-            templateNode.style.setProperty(
-                propertyName,
-                styleInfo.getPropertyValue(propertyName),
-                styleInfo.getPropertyPriority(propertyName)
-            );
         }
     }
 }

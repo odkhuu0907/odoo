@@ -21,7 +21,7 @@ export class NodeInfo {
     isDiscarded = false;
     renderId = uuid();
 
-    constructor(referenceNode, vNode) {
+    constructor({ referenceNode, vNode }) {
         this.referenceNode = referenceNode;
         this.vNode = vNode;
     }

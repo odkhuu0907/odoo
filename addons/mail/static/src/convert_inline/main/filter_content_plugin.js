@@ -19,6 +19,7 @@ export class FilterContentPlugin extends Plugin {
     resources = {
         is_blocked_rule_selector_predicates: this.blockUserContextSelectors.bind(this),
         should_use_discard_strategy_predicates: this.isInvisible.bind(this),
+        template_node_processors: this.cleanupAttributes.bind(this),
     };
 
     blockUserContextSelectors(complexSelector) {
@@ -31,6 +32,43 @@ export class FilterContentPlugin extends Plugin {
             )
         ) {
             return true;
+        }
+    }
+
+    // TODO EGGMAIL: evaluate if some classes/data-attributes are used in python
+    // and should be allowed.
+    /**
+     * Remove irrelevant attributes from the sent email to minimize size
+     */
+    // TODO EGGMAIL: modify to use rules
+    cleanupAttributes({ nodeInfo, templateNode }) {
+        if (templateNode.nodeType !== Node.ELEMENT_NODE) {
+            return;
+        }
+        const { blockedAttributes, allowedDataAttributes, allowedClassNames } = this.processThrough(
+            "template_node_filter_attributes_processors",
+            {
+                allowedDataAttributes: new Set(), // By default, all data attributes are blocked
+                allowedClassNames: new Set(), // By default, all class names are blocked
+                blockedAttributes: new Set(), // By default, all other attributes are allowed
+            },
+            { nodeInfo, templateNode }
+        );
+        for (const { name: attrName } of [...templateNode.attributes]) {
+            if (
+                blockedAttributes.has(attrName) ||
+                (attrName.startsWith("data-") && !allowedDataAttributes.has(attrName))
+            ) {
+                templateNode.removeAttribute(attrName);
+            }
+        }
+        for (const className of [...templateNode.classList]) {
+            if (!allowedClassNames.has(className)) {
+                templateNode.classList.remove(className);
+            }
+        }
+        if (templateNode.getAttribute("class") === "") {
+            templateNode.removeAttribute("class");
         }
     }
 

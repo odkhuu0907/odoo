@@ -1,12 +1,14 @@
 import { Plugin } from "../plugin";
 import { registry } from "@web/core/registry";
+import { Rules, StyleInfo } from "./style_models";
 
 export class LayoutStrategyPlugin extends Plugin {
     static id = "layoutStrategy";
-    static dependencies = ["vDom"];
+    static dependencies = ["layoutSnapshotCache", "style", "vDom"];
     resources = {
         on_apply_layout_strategies_handlers: this.applyLayoutStrategies.bind(this),
-        template_node_created_handlers: this.cleanupAttributes.bind(this),
+        node_layout_strategy_analysis_processors: this.provideInlineStyleAnalysis.bind(this),
+        template_node_processors: this.processAttributes.bind(this),
     };
 
     applyLayoutStrategies() {
@@ -52,40 +54,76 @@ export class LayoutStrategyPlugin extends Plugin {
         }
     }
 
-    // TODO EGGMAIL: evaluate if some classes/data-attributes are used in python
-    // and should be allowed.
-    /**
-     * Remove irrelevant attributes from the sent email to minimize size
-     */
-    cleanupAttributes({ nodeInfo, templateNode }) {
+    processAttributes(templateNode, nodeInfo) {
+        // TODO EGGMAIL: refactor filter_content_plugin to use this
+        // and move this as a template_node_processors
         if (templateNode.nodeType !== Node.ELEMENT_NODE) {
             return;
         }
-        const { blockedAttributes, allowedDataAttributes, allowedClassNames } = this.processThrough(
-            "template_node_filter_attributes_processors",
-            {
-                allowedDataAttributes: new Set(), // By default, all data attributes are blocked
-                allowedClassNames: new Set(), // By default, all class names are blocked
-                blockedAttributes: new Set(), // By default, all other attributes are allowed
-            },
-            { nodeInfo, templateNode }
+        const attributeRules = this.processThrough("attribute_rules_processors", new Rules());
+        const attributes = new Map(
+            templateNode.getAttributeNames().map((name) => [name, templateNode.getAttribute(name)])
         );
-        for (const { name: attrName } of [...templateNode.attributes]) {
-            if (
-                blockedAttributes.has(attrName) ||
-                (attrName.startsWith("data-") && !allowedDataAttributes.has(attrName))
-            ) {
-                templateNode.removeAttribute(attrName);
-            }
+        attributeRules.processData(attributes, {
+            getRuleArgs: (attributeValue) => [attributeValue, nodeInfo],
+            onViolation: (attributeName, attributeValue) => {
+                if (
+                    !this.delegateTo("update_invalid_template_node_attribute_overrides", {
+                        attributeName,
+                        attributeValue,
+                        nodeInfo,
+                        templateNode,
+                    })
+                ) {
+                    templateNode.removeAttribute(attributeName);
+                }
+            },
+            onMiss: (attributeName) => {
+                if (
+                    !this.delegateTo("define_missing_template_node_attribute_overrides", {
+                        attributeName,
+                        nodeInfo,
+                        templateNode,
+                    })
+                ) {
+                    console.warn(
+                        `Attribute ${attributeName} is missing on a templateNode`,
+                        templateNode
+                    );
+                }
+            },
+        });
+        return templateNode;
+    }
+
+    // TODO EGGMAIL NOW: consider inline style analysis in layout_strategy_plugin
+    // and other strategy plugins
+    provideInlineStyleAnalysis(nodeAnalysis) {
+        const { nodeInfo } = nodeAnalysis;
+        if (nodeInfo.referenceNode.nodeType !== Node.ELEMENT_NODE) {
+            return nodeAnalysis;
         }
-        for (const className of [...templateNode.classList]) {
-            if (!allowedClassNames.has(className)) {
-                templateNode.classList.remove(className);
-            }
-        }
-        if (templateNode.getAttribute("class") === "") {
-            templateNode.removeAttribute("class");
-        }
+        const propertyRules = this.processThrough("property_rules_processors", new Rules());
+        const styleInfo = this.getStyleInfo(nodeInfo.referenceNode);
+        const filteredStyleInfo = new StyleInfo();
+        propertyRules.processData(styleInfo, {
+            getRuleArgs: (propertyInfo) => [propertyInfo.value, nodeInfo],
+            onSuccess: (propertyName, propertyInfo) => {
+                filteredStyleInfo.set(propertyName, propertyInfo);
+            },
+            onMiss: (propertyName) => {
+                // TODO EGGMAIL NOW: special values like unset, inherit, ... must
+                // be handled (either computed style or search parents), need to
+                // check units and other values too
+                // TODO EGGMAIL: search parents before applying computed style?
+                filteredStyleInfo.setProperty(
+                    propertyName,
+                    this.getStylePropertyValue(nodeInfo.referenceNode)
+                );
+            },
+        });
+        nodeAnalysis.styleInfo = filteredStyleInfo;
+        return nodeAnalysis;
     }
 }
 

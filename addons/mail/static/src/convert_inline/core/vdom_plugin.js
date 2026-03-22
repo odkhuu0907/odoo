@@ -6,6 +6,7 @@ export class VDomPlugin extends Plugin {
     static id = "vDom";
     static shared = [
         "createReferenceTreeWalker",
+        "createTemplateNode",
         "getNodeInfo",
         "processChildNodes",
         "renderEmailHtml",
@@ -45,10 +46,7 @@ export class VDomPlugin extends Plugin {
                     // node, it contains its clone and references to its
                     // childNodes.
                     target.fragment = this.config.referenceDocument.createDocumentFragment();
-                    const templateNode =
-                        referenceNode === this.config.reference
-                            ? this.config.referenceDocument.createDocumentFragment()
-                            : referenceNode.cloneNode();
+                    const templateNode = this.createTemplateNode(target);
                     const childNodeList = this.processChildNodes(referenceNode);
                     for (const child of childNodeList) {
                         const nodeInfo = this.getNodeInfo(child);
@@ -57,16 +55,19 @@ export class VDomPlugin extends Plugin {
                         }
                     }
                     target.fragment.appendChild(templateNode);
-                    // Allow other plugins to process the template node
-                    // (e.g. add inline style)
-                    this.trigger("template_node_created_handlers", {
-                        nodeInfo: receiver,
-                        templateNode,
-                    });
                 }
                 return Reflect.get(target, key, receiver);
             },
         };
+    }
+
+    createTemplateNode(nodeInfo) {
+        const { referenceNode } = nodeInfo;
+        const templateNode =
+            referenceNode === this.config.reference
+                ? this.config.referenceDocument.createDocumentFragment()
+                : referenceNode.cloneNode();
+        return this.processThrough("template_node_processors", templateNode, nodeInfo);
     }
 
     /**
@@ -82,7 +83,10 @@ export class VDomPlugin extends Plugin {
             if (!nodeInfo) {
                 const vNode = this.config.referenceDocument.createComment("");
                 nodeInfo = new Proxy(
-                    new NodeInfo(node, vNode),
+                    new NodeInfo({
+                        referenceNode: node,
+                        vNode,
+                    }),
                     this.lazyNodeInfoProxyHandler(node)
                 );
                 this.vNodeToInfo.set(vNode, nodeInfo);

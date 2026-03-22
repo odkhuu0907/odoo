@@ -1,3 +1,5 @@
+import { ArrayMap } from "../maps";
+
 /**
  * Inline style representation of an email Element
  */
@@ -12,6 +14,13 @@ export class StyleInfo extends Map {
     // of a property in the inline style string (lower = before)
     getPropertySequence(propertyName) {
         return this.get(propertyName)?.sequence ?? 0;
+    }
+    setProperty(propertyName, value, priority = "", sequence = 0) {
+        this.set(propertyName, {
+            value,
+            priority,
+            sequence,
+        });
     }
     /**
      * merge the provided styleInfo assuming the provided
@@ -67,5 +76,87 @@ export class ComputedStyle {
     }
     getPropertyPriority() {
         return "";
+    }
+}
+
+export class Rules {
+    required = new Set();
+    allowed = new Set();
+    violationPredicates = new ArrayMap();
+    constructor({ strict = true } = {}) {
+        // When processing data in strict mode, triggers a violation if a key
+        // that is not in `allowed` is encountered.
+        this.strict = strict;
+    }
+    has(key, required = false) {
+        if (required) {
+            return this.required.has(key);
+        }
+        return this.allowed.has(key);
+    }
+    add(key, required = false) {
+        this.allowed.add(key);
+        if (required) {
+            this.required.add(key);
+        }
+    }
+    set(key, violationPredicates, required = false) {
+        this.add(key, required);
+        if (violationPredicates) {
+            this.violationPredicates.concat(violationPredicates, key);
+        }
+    }
+    get(key, required = false) {
+        if (!this.has(key)) {
+            this.add(key, required);
+        }
+        return this.violationPredicates.get(key);
+    }
+    requiredKeys() {
+        return this.required.keys();
+    }
+    allowedKeys() {
+        return this.allowed.keys();
+    }
+    /**
+     * A rule passes if
+     * - no violation predicate returned true
+     * or
+     * - at least one violation predicate returned false (bypass)
+     *
+     * @param {string} key
+     * @param  {...any} args
+     * @returns {boolean}
+     */
+    checkRule(key, ...args) {
+        const results = this.violationPredicates
+            .get(key)
+            .map((predicate) => predicate(...args))
+            .filter((result) => result !== undefined);
+        return results.length === 0 || results.includes(false);
+    }
+    processData(
+        dataMap,
+        {
+            getRuleArgs = (...args) => args,
+            onSuccess = () => {},
+            onViolation = () => {},
+            onMiss = () => {},
+        } = {}
+    ) {
+        const missing = new Set(this.required);
+        for (const [key, value] of dataMap.entries()) {
+            if ((!this.strict || this.has(key)) && this.checkRule(key, ...getRuleArgs(value))) {
+                onSuccess(key, value);
+                if (this.has(key, true)) {
+                    missing.delete(key);
+                }
+            } else {
+                onViolation(key, value);
+            }
+        }
+        for (const key of missing) {
+            onMiss(key);
+        }
     }
 }

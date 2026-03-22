@@ -1,5 +1,6 @@
 import { xml } from "@odoo/owl";
 import { renderToFragment } from "@web/core/utils/render";
+import { ObjectMap, SetMap } from "../maps";
 
 export class NodePositionManager extends Array {
     registerNodes(nodes) {
@@ -29,43 +30,6 @@ export class NodePositionManager extends Array {
 
     get template() {
         return "mail.NodePositionManager";
-    }
-}
-
-class SetMap extends Map {
-    stringSeparator = " ";
-    get(key) {
-        if (!this.has(key)) {
-            this.set(key, new Set());
-        }
-        return super.get(key);
-    }
-    union(iterable, key) {
-        return this.applySetOperation(iterable, key, "union");
-    }
-    intersection(iterable, key) {
-        return this.applySetOperation(iterable, key, "intersection");
-    }
-    difference(iterable, key) {
-        return this.applySetOperation(iterable, key, "difference");
-    }
-    applySetOperation(iterable, key, operation) {
-        if (typeof iterable === "string") {
-            iterable = iterable.split(this.stringSeparator).filter(Boolean);
-        }
-        return this.set(key, this.get(key)[operation](new Set(iterable)));
-    }
-}
-
-class ObjectMap extends Map {
-    get(key) {
-        if (!this.has(key)) {
-            this.set(key, {});
-        }
-        return super.get(key);
-    }
-    assign(source, key) {
-        return Object.assign(this.get(key), source);
     }
 }
 
