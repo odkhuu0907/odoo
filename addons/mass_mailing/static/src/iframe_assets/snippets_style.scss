@@ -23,4 +23,14 @@
             color: unset !important;
         }
     }
+    .oe_structure {
+        width: 100%,
+    }
+    .container {
+        padding-left: 0;
+        padding-right: 0;
+    }
+    table.table.table-bordered {
+        table-layout: fixed;
+    }
 }
