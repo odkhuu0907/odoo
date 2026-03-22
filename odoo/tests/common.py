@@ -1082,17 +1082,12 @@ class BaseCase(case.TestCase):
                 cr, _registry_test_lock, readonly and cls._registry_readonly_enabled
             )
 
-        def check_signaling(self, cr):
-            registry = self.registry
-            self._ormcache_sequences = registry._last_sequences.copy()
-
         return [
             # New cursor should point to the test's cursor
             patch.object(registry, 'cursor', _patched_cursor),
             # Disable locking and signaling
             patch.object(Registry, '_lock', DummyRLock()),
             patch.object(registry, 'setup_signaling', return_value=None),  # noop
-            patch.object(Transaction, '_check_signaling', check_signaling)
         ]
 
     @classmethod
@@ -1436,8 +1431,6 @@ class TransactionCase(BaseCase):
             # store savepoint on the class (to be shared across all test instances)
             self.__class__.savepoint = sp
             self.addClassCleanup(setattr, self.__class__, 'savepoint', None)
-            # update last sequences
-            self.registry._last_sequences = self.env.transaction._ormcache_sequences.copy()
 
         # This prevents precommit functions and data from piling up
         # until cr.flush is called in 'assertRaises' clauses

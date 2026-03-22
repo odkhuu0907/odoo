@@ -100,7 +100,7 @@ class TestOrmCache(TransactionCase):
         registry.clear_cache('assets')
         transaction.flush_signaling()
         transaction.reset()
-        old_sequences = dict(transaction._ormcache_sequences)
+        old_sequences = dict(registry._last_sequences)
 
         with self.assertLogs('odoo.registry') as logs:
             registry.cache_invalidated.add('assets')
@@ -143,7 +143,7 @@ class TestOrmCache(TransactionCase):
         registry.clear_cache('assets')
         transaction.flush_signaling()
         transaction.reset()
-        old_sequences = dict(transaction._ormcache_sequences)
+        old_sequences = dict(registry._last_sequences)
 
         with self.assertLogs('odoo.registry') as logs:
             registry.cache_invalidated.add('assets')

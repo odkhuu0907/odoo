@@ -567,7 +567,7 @@ class Transaction:
     """ A object holding ORM data structures for a transaction. """
     __slots__ = (
         '_Transaction__file_open_tmp_paths',
-        '_cache', '_ormcache_sequences', '_recent_envs',
+        '_cache', '_recent_envs',
         '_registry_invalidated', '_registry_sequence',
         '_state_stack', '_weak_envs',
         'access_read', 'default_env',
@@ -585,7 +585,6 @@ class Transaction:
         # default environment (for flushing)
         self.default_env: Environment | None = None
         self._registry_invalidated: int = 0
-        self._ormcache_sequences: dict[str, int] = {}
         self._registry_sequence = registry.registry_sequence
         # transaction state manipulated by savepoints
         self._state_stack: list[TransactionState] = []
@@ -712,9 +711,7 @@ class Transaction:
                 break
 
     def _check_signaling(self, cr: BaseCursor):
-        assert not self._ormcache_sequences, "Cannot check in the middle of a transaction"
         registry = self.registry
-        self._ormcache_sequences = registry._last_sequences.copy()
         if not registry.ready:
             _logger_signaling.debug("%s: skip check signaling, registry not ready", self.registry.db_name)
             return
@@ -726,20 +723,19 @@ class Transaction:
         if registry_sequence != db_registry_sequence:
             _logger_signaling.info("Reloading the model registry after database signaling.")
             self.registry = registry = Registry.new(registry.db_name)
-            self._ormcache_sequences = registry._last_sequences.copy()
             if _logger_signaling.isEnabledFor(logging.DEBUG):
                 changes += "[Registry - %s -> %s]" % (registry_sequence, db_registry_sequence)
         # Check if the model caches must be invalidated.
         else:
             invalidated = set()
             for cache_name, expected_sequence in db_cache_sequences.items():
-                cache_sequence = self._ormcache_sequences[cache_name]
+                cache_sequence = registry._last_sequences[cache_name]
                 if cache_sequence == expected_sequence:
                     continue
-                self._ormcache_sequences[cache_name] = registry._last_sequences[cache_name] = expected_sequence
+                registry._last_sequences[cache_name] = expected_sequence
                 for name in _CACHES_BY_KEY[cache_name]:
                     if '.' in name:
-                        self._ormcache_sequences[name] = registry._last_sequences[name] = expected_sequence
+                        registry._last_sequences[name] = expected_sequence
                     invalidated.add(name)
                 if _logger_signaling.isEnabledFor(logging.DEBUG):
                     changes += "[Cache %s - %s -> %s]" % (cache_name, cache_sequence, expected_sequence)
@@ -831,7 +827,6 @@ class Transaction:
             self._reset_registry_change()
 
         self.registry = Registry(self.registry.db_name)
-        self._ormcache_sequences = self.registry._last_sequences.copy()
         self._registry_sequence = self.registry.registry_sequence
         self._state_stack = [
             TransactionState(
@@ -850,7 +845,6 @@ class Transaction:
         self.clear()
         # recheck signaling for the ormcache
         if cr is not None and not cr._closing:
-            self._ormcache_sequences.clear()
             self._check_signaling(cr)
 
     @contextmanager
@@ -869,15 +863,8 @@ class Transaction:
             for cache_name in self.registry.cache_invalidated:
                 if '.' not in cache_name:
                     names.add(cache_name)
+                registry._last_sequences[cache_name] += 1
             self.registry._signal_changes(cr, names)
-
-            for cache_name, seq in self._ormcache_sequences.items():
-                if '.' not in cache_name:
-                    if registry._last_sequences[cache_name] + 1 == seq:
-                        registry._last_sequences[cache_name] = seq
-                else:
-                    registry._last_sequences[cache_name] += 1
-
             self.registry.cache_invalidated.clear()
             break
         else:
