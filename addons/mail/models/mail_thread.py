@@ -1585,6 +1585,9 @@ class MailThread(models.AbstractModel):
                     mixed = True
                 if part.get_content_maintype() == 'multipart':
                     continue  # skip container
+                # We prolly break something here
+                if part.get_content_type() == 'message/rfc822':
+                    html = True
 
                 filename = part.get_filename()  # I may not properly handle all charsets
                 if part.get_content_type().startswith('text/') and not part.get_param('charset'):
@@ -1626,6 +1629,8 @@ class MailThread(models.AbstractModel):
                 # 4) Anything else -> attachment
                 else:
                     attachments.append(self._Attachment(filename or 'attachment', content, info))
+                if part.get_content_type() == 'message/rfc822':
+                    html = False
 
         return self._message_parse_extract_payload_postprocess(message, {'body': body, 'attachments': attachments})
 
