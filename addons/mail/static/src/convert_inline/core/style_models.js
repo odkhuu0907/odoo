@@ -175,25 +175,23 @@ export class Rules {
         let isExact = false;
         if (typeof key === "function") {
             matcherKey = key;
-            if (!this.matchers.get(matcherKey)) {
+            if (!this.matchers.has(matcherKey)) {
                 this.matchers.set(matcherKey, key);
             }
             matcher = this.matchers.get(matcherKey);
         } else if (key instanceof RegExp) {
             const statelessFlags = key.flags.replace(/[gy]/g, "");
             matcherKey = `re:${key.source}/${statelessFlags}`;
-            if (!this.matchers.get(matcherKey)) {
+            if (!this.matchers.has(matcherKey)) {
                 const statelessRegExp = new RegExp(key.source, statelessFlags);
                 this.matchers.set(matcherKey, (testKey) => statelessRegExp.test(testKey));
             }
             matcher = this.matchers.get(matcherKey);
         } else if (typeof key === "string") {
             matcherKey = `str:${key}`;
-            if (!this.matchers.get(matcherKey)) {
-                this.matchers.set(matcherKey, (testKey) => testKey === key);
-            }
-            matcher = this.matchers.get(matcherKey);
             isExact = true;
+        } else {
+            throw new TypeError("Rule key must be a string, RegExp, or function.");
         }
         return { matcherKey, matcher, isExact };
     }
@@ -207,7 +205,7 @@ export class Rules {
         } = {}
     ) {
         const missing = this.required.difference(this.blocked);
-        loopEntries: for (const [key, value] of dataMap.entries()) {
+        loopExisting: for (const [key, value] of dataMap.entries()) {
             if (this.blocked.has(key)) {
                 onFail(key, value);
                 continue;
@@ -217,7 +215,7 @@ export class Rules {
                 if (matcher(key)) {
                     missing.delete(key);
                     onFail(key, value);
-                    continue loopEntries;
+                    continue loopExisting;
                 }
             }
             const matcherKeys = [];
