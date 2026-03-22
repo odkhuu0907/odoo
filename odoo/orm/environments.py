@@ -711,27 +711,6 @@ class Transaction:
                 Environment(env.cr, public_user.id, {}).flush_all()
                 break
 
-    def flush_signaling(self) -> None:
-        """ Flush the cursor and signal changes. """
-        for env in self.envs:
-            cr = env.cr
-            break
-        else:
-            _logger_signaling.debug("no cursor to flush", stack_info=True)
-            return
-        cr.flush()  # first flush remaining changes
-        # TODO move cache invalidation to transaction
-        sequences = {
-            name: seq + int(name in self.registry.cache_invalidated)
-            for name, seq in self._ormcache_sequences.items()
-        }
-        self.registry._signal_changes(
-            cr,
-            registry=bool(self._registry_invalidated),
-            ormsequences=sequences,
-        )
-        self.registry.cache_invalidated.clear()
-
     def _check_signaling(self, cr: BaseCursor):
         assert not self._ormcache_sequences, "Cannot check in the middle of a transaction"
         registry = self.registry
@@ -878,7 +857,23 @@ class Transaction:
     def committing(self):
         """ Context for committing the connection. """
         assert not self._state_stack, "Pending savepoints not released, cannot commit!"
-        self.flush_signaling()
+        for env in self.envs:
+            cr = env.cr
+            cr.flush()  # first flush remaining changes
+            # TODO move cache invalidation to transaction
+            sequences = {
+                name: seq + int(name in self.registry.cache_invalidated)
+                for name, seq in self._ormcache_sequences.items()
+            }
+            self.registry._signal_changes(
+                cr,
+                registry=bool(self._registry_invalidated),
+                ormsequences=sequences,
+            )
+            self.registry.cache_invalidated.clear()
+            break
+        else:
+            _logger_signaling.warning("no cursor to flush signaling", stack_info=True)
 
         yield
 

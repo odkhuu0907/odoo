@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from unittest.mock import patch
 
 from odoo.addons.test_event_full.tests.common import TestEventFullCommon, TestEventMailCommon
-from odoo.tests import tagged, users
+from odoo.tests import flushing_cursor, tagged, users
 from odoo.tools import formataddr
 
 
@@ -147,13 +147,13 @@ class TestEventMailSchedule(TestEventMailCommon):
         batch_size, cron_limit = 5, 20
         self.env["ir.config_parameter"].sudo().set_int("mail.batch_size", batch_size)
         self.env["ir.config_parameter"].sudo().set_int("mail.render.cron.limit", cron_limit)
-        self.env.transaction.flush_signaling()
 
         # launch before event schedulers -> all communications are sent
         current_now = self.event_date_begin - timedelta(days=1)
         EventMail = type(self.env['event.mail'])
         exec_origin = EventMail._execute_event_based_for_registrations
         with (
+            flushing_cursor(self.cr),  # signal ICP
             patch.object(
                EventMail, '_execute_event_based_for_registrations', autospec=True, wraps=EventMail, side_effect=exec_origin,
             ) as mock_exec,

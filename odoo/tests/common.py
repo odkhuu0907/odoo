@@ -178,8 +178,15 @@ def flushing_cursor(cr: Cursor):
         yield
         return
 
-    cr.transaction.flush_signaling()
-    cr.transaction.clear()
+    state_stack, closing = cr.transaction._state_stack, cr._closing
+    try:
+        cr._closing = True
+        cr.transaction._state_stack = []
+        with cr.transaction.committing():
+            pass  # no real commit
+    finally:
+        cr.transaction._state_stack = state_stack
+        cr._closing = closing
 
     yield
 
