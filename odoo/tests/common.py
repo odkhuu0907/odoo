@@ -70,7 +70,6 @@ from odoo.http.session import (
 )
 from odoo.http.session import Session as OdooHttpSession
 from odoo.modules.registry import Registry
-from odoo.orm.environments import Transaction
 from odoo.sql_db import Cursor
 from odoo.tools import SQL, DotDict, config, file_open, float_compare, mute_logger, profiler
 from odoo.tools.binary import BinaryBytes
@@ -1359,8 +1358,8 @@ class TransactionCase(BaseCase):
         cls.addClassCleanup(cls._gc_filestore)
         cls.addClassCleanup(reset_registry_changes, drop_caches=True)
 
-        def signal_changes(cr, registry=False, ormsequences={}):
-            if registry:
+        def test_signal_changes(cr, names):
+            if 'registry' in names:
                 if not cls.registry.ready:
                     _logger.info('Skipping signal registry changes during tests')
                     return
@@ -1368,11 +1367,12 @@ class TransactionCase(BaseCase):
                 cls.registry.registry_sequence += 1
                 for key, seq in cls.registry._last_sequences.items():
                     cls.registry._last_sequences[key] = seq + 1
-            elif ormsequences != cls.registry._last_sequences and ormsequences:
+            elif names:
                 _logger.debug('Simulating signal changes during tests')
-                cls.registry._last_sequences.update(ormsequences)
+                for name in names:
+                    cls.registry._last_sequences[name] += 1
 
-        cls._signal_changes_patcher = patch.object(cls.registry, '_signal_changes', signal_changes)
+        cls._signal_changes_patcher = patch.object(cls.registry, '_signal_changes', test_signal_changes)
         cls.startClassPatcher(cls._signal_changes_patcher)
 
         cls.cr = cls.registry.cursor()

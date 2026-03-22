@@ -857,19 +857,27 @@ class Transaction:
     def committing(self):
         """ Context for committing the connection. """
         assert not self._state_stack, "Pending savepoints not released, cannot commit!"
+        registry = self.registry
         for env in self.envs:
             cr = env.cr
             cr.flush()  # first flush remaining changes
+
             # TODO move cache invalidation to transaction
-            sequences = {
-                name: seq + int(name in self.registry.cache_invalidated)
-                for name, seq in self._ormcache_sequences.items()
-            }
-            self.registry._signal_changes(
-                cr,
-                registry=bool(self._registry_invalidated),
-                ormsequences=sequences,
-            )
+            names = set()
+            if self._registry_invalidated:
+                names.add('registry')
+            for cache_name in self.registry.cache_invalidated:
+                if '.' not in cache_name:
+                    names.add(cache_name)
+            self.registry._signal_changes(cr, names)
+
+            for cache_name, seq in self._ormcache_sequences.items():
+                if '.' not in cache_name:
+                    if registry._last_sequences[cache_name] + 1 == seq:
+                        registry._last_sequences[cache_name] = seq
+                else:
+                    registry._last_sequences[cache_name] += 1
+
             self.registry.cache_invalidated.clear()
             break
         else:

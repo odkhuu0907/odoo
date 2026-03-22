@@ -1083,37 +1083,25 @@ class Registry(Mapping[str, type["BaseModel"]]):
             cr._now = now
         return registry_sequence, cache_sequences
 
-    def _signal_changes(self, cr: BaseCursor, *, registry: bool = False, ormsequences: dict[str, int] = {}) -> None:
+    def _signal_changes(self, cr: BaseCursor, names: Collection[str]) -> None:
         """ Notifies other processes if registry or cache has been invalidated. """
-        if registry:
+        if not names:
+            return
+        if 'registry' in names:
             _logger.info("Registry changed, signaling through the database")
             cr.execute("INSERT INTO orm_signaling_registry DEFAULT VALUES")
             # If another process concurrently updates the registry, the sequence
             # will actually be out-of-date, and the next call to
             # _check_signaling() will detect that and trigger a registry reload.
-            # Do not update the last sequence as we must reload the registry.
             return
 
-        # no need to notify cache invalidation in case of registry invalidation,
-        # because reloading the registry implies starting with an empty cache
-        sequences = [
-            (cache_name, seq)
-            for cache_name, seq in ormsequences.items()
-            if seq != self._last_sequences[cache_name]
-        ]
-        if sequences:
-            _logger.info("Caches invalidated, signaling through the database: %s", sorted(s[0] for s in sequences))
-            # If another process concurrently updates the cache, the sequences
-            # will actually be out-of-date, and the next call to
-            # _check_signaling() will detect use the new sequence.
-            for cache_name, seq in sequences:
-                if '.' not in cache_name:
-                    cr.execute(SQL("INSERT INTO %s DEFAULT VALUES", SQL.identifier(f'orm_signaling_{cache_name}')))
-                    save_sequence = self._last_sequences[cache_name] + 1 == seq
-                else:
-                    save_sequence = True
-                if save_sequence:
-                    self._last_sequences[cache_name] = seq
+        names = sorted(names)
+        _logger.info("Caches invalidated, signaling through the database: %s", names)
+        # If another process concurrently updates the cache, the sequences
+        # will actually be out-of-date, and the next call to
+        # _check_signaling() will detect use the new sequence.
+        for cache_name in names:
+            cr.execute(SQL("INSERT INTO %s DEFAULT VALUES", SQL.identifier(f'orm_signaling_{cache_name}')))
 
     def cursor(self, /, readonly: bool = False) -> BaseCursor:
         """ Return a new cursor for the database. The cursor itself may be used
