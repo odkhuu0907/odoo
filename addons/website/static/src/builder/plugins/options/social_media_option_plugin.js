@@ -140,6 +140,7 @@ export class SocialMediaOptionPlugin extends Plugin {
             EditRecordedSocialMediaLinkAction,
             EditSocialMediaLinkAction,
             AddSocialMediaLinkAction,
+            ShareMediaLinksAction,
         },
         normalize_processors: this.normalize.bind(this),
         on_ready_to_save_document_handlers: this.saveRecordedSocialMedia.bind(this),
@@ -460,6 +461,32 @@ export class AddSocialMediaLinkAction extends BuilderAction {
                 editingElement.querySelector(":scope > a")
             )
         );
+    }
+}
+export class ShareMediaLinksAction extends BuilderAction {
+    static id = "shareMediaLinks";
+    getValue({ editingElement }) {
+        return JSON.stringify(
+            Array.from(editingElement.querySelectorAll(":scope > a"), (mediaEl) => ({
+                name: mediaEl.ariaLabel,
+                status: !mediaEl.classList.contains("d-none"),
+            }))
+        );
+    }
+    apply({ editingElement, value }) {
+        const mediaNameElMap = new Map();
+        const fragment = document.createDocumentFragment();
+        editingElement.querySelectorAll(":scope > a").forEach((mediaEl) => {
+            mediaNameElMap.set(mediaEl.ariaLabel, mediaEl);
+        });
+        JSON.parse(value).forEach((mediaInfo) => {
+            const shareMediaEl = mediaNameElMap.get(mediaInfo.name);
+            if (shareMediaEl) {
+                shareMediaEl.classList.toggle("d-none", !mediaInfo.status);
+                fragment.appendChild(shareMediaEl);
+            }
+        });
+        editingElement.appendChild(fragment);
     }
 }
 

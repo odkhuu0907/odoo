@@ -40,6 +40,7 @@ export class BuilderList extends Component {
         columnWidth: { optional: true },
         forbidLastItemRemoval: { type: Boolean, optional: true },
         isEditable: { type: Boolean, optional: true },
+        disableLastCheckedCheckbox: { type: Boolean, optional: true },
     };
     static defaultProps = {
         addItemTitle: _t("Add"),
@@ -51,6 +52,7 @@ export class BuilderList extends Component {
         columnWidth: {},
         forbidLastItemRemoval: false,
         isEditable: true,
+        disableLastCheckedCheckbox: false,
     };
     static components = { BuilderComponent, SelectMenu };
 
@@ -60,7 +62,7 @@ export class BuilderList extends Component {
         }
         this.dialog = useService("dialog");
         useBuilderComponent();
-        const { state, commit, preview } = useInputBuilderComponent({
+        const { state, commit, preview, revert } = useInputBuilderComponent({
             id: this.props.id,
             defaultValue: this.parseDisplayValue([]),
             parseDisplayValue: this.parseDisplayValue,
@@ -69,6 +71,7 @@ export class BuilderList extends Component {
         this.state = state;
         this.commit = commit;
         this.preview = preview;
+        this.revert = revert;
         this.allRecords = this.formatRawValue(this.props.records);
 
         onWillUpdateProps((props) => {
@@ -200,12 +203,14 @@ export class BuilderList extends Component {
         this.handleValueChange(e.target, true);
     }
 
-    handleValueChange(targetInputEl, commitToHistory) {
+    handleValueChange(targetInputEl, commitToHistory, { isHovering = false } = {}) {
         const id = targetInputEl.dataset.id;
         const propertyName = targetInputEl.name;
         const isCheckbox = targetInputEl.type === "checkbox";
         const isText = targetInputEl.type === "text";
-        const value = isCheckbox ? targetInputEl.checked : targetInputEl.value;
+        // `isHovering` is used as workaround for preview. Since hovering
+        // does not change `targetInputEl.checked`, we manually invert value.
+        const value = isCheckbox ? targetInputEl.checked !== isHovering : targetInputEl.value;
 
         let items = this.formatRawValue(this.state.value);
 
@@ -233,5 +238,34 @@ export class BuilderList extends Component {
         } else {
             this.preview(items);
         }
+    }
+
+    /**
+     * Checks if the checkbox for the given item is the only one
+     * still checked for the given property, and should be disabled
+     * to prevent unchecking all options.
+     *
+     * @param {Array} items - List of all items
+     * @param {string} itemId - ID of the item to check
+     * @param {string} propertyName - Property name to check against
+     * @returns {boolean} True if this is the last checked checkbox
+     */
+    isLastCheckedCheckbox(items, itemId, propertyName) {
+        if (!this.props.disableLastCheckedCheckbox) {
+            return false;
+        }
+        let activeCount = 0,
+            currentItem;
+        for (const item of items) {
+            item[propertyName] && activeCount++;
+            if (item._id === itemId) {
+                currentItem = item;
+            }
+        }
+        return activeCount === 1 && currentItem[propertyName];
+    }
+
+    onPointerEnter(e) {
+        this.handleValueChange(e.target, false, { isHovering: true });
     }
 }
