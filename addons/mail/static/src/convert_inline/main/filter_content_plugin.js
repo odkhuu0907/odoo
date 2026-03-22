@@ -1,7 +1,8 @@
+import { DIMENSIONS } from "../hooks";
 import { Plugin } from "../plugin";
-import { EMAIL_DESKTOP_DIMENSIONS } from "../hooks";
 import { registry } from "@web/core/registry";
 
+const { DESKTOP } = DIMENSIONS;
 const BLOCKED_PSEUDO_CLASSES = new Set([
     "active",
     "focus",
@@ -34,7 +35,7 @@ export class FilterContentPlugin extends Plugin {
     }
 
     isInvisible({ nodeInfo }) {
-        let { rect } = this.getLayoutBlock(nodeInfo.referenceNode, EMAIL_DESKTOP_DIMENSIONS) ?? {};
+        let { rect } = this.getLayoutBlock(nodeInfo.referenceNode, DESKTOP) ?? {};
         if (!rect) {
             rect = this.getBoundingClientRect(nodeInfo.referenceNode);
         }

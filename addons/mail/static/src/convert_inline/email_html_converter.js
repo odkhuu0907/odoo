@@ -7,7 +7,7 @@ export class EmailHtmlConverter extends PluginManager {
      */
     async convertToEmailHtml(config) {
         if (this.isDestroyed) {
-            return;
+            return null;
         }
         this.setup();
         this.config = config;

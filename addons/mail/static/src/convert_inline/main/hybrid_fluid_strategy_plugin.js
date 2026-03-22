@@ -1,12 +1,10 @@
 import { registry } from "@web/core/registry";
 import { Plugin } from "../plugin";
-import { EMAIL_DESKTOP_DIMENSIONS, EMAIL_MOBILE_DIMENSIONS } from "../hooks";
 import { zip } from "@web/core/utils/arrays";
-import {
-    HybridFluidCell,
-    HybridFluidEmptyCell,
-    HybridFluidRow,
-} from "../layout_models/hybrid_fluid_models";
+import { HybridFluidCell, HybridFluidEmptyCell, HybridFluidRow } from "./hybrid_fluid_models";
+import { DIMENSIONS } from "../hooks";
+
+const { DESKTOP, MOBILE } = DIMENSIONS;
 
 export class HybridFluidStrategyPlugin extends Plugin {
     static id = "hybridFluidStrategy";
@@ -38,8 +36,8 @@ export class HybridFluidStrategyPlugin extends Plugin {
 
     hasHybridFluidLayout({ nodeInfo }) {
         let isHybridFluidCandidate;
-        const mobileBlock = this.getLayoutBlock(nodeInfo.referenceNode, EMAIL_MOBILE_DIMENSIONS);
-        const desktopBlock = this.getLayoutBlock(nodeInfo.referenceNode, EMAIL_DESKTOP_DIMENSIONS);
+        const mobileBlock = this.getLayoutBlock(nodeInfo.referenceNode, MOBILE);
+        const desktopBlock = this.getLayoutBlock(nodeInfo.referenceNode, DESKTOP);
         if (!desktopBlock || !mobileBlock) {
             return;
         }
@@ -57,7 +55,7 @@ export class HybridFluidStrategyPlugin extends Plugin {
     }
 
     buildFragment({ nodeInfo }) {
-        const desktopBlock = this.getLayoutBlock(nodeInfo.referenceNode, EMAIL_DESKTOP_DIMENSIONS);
+        const desktopBlock = this.getLayoutBlock(nodeInfo.referenceNode, DESKTOP);
         const rows = [];
         // TODO EGGMAIL: some values for text-align are not supported
         // getStylePropertyValue should probably filter values and only

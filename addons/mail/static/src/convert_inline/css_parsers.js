@@ -1,6 +1,10 @@
 /**
- * Selector level 4 parser for the purposes of specificity computation.
+ * CSS parsers:
+ * @see parseSelector selector level 4 parser for the purpose of specificity
+ *      computation and selector parts analysis
  * @see https://www.w3.org/TR/selectors-4/
+ * @see parseCssText cssText parser for the purpose of listing defined
+ *      properties in a CSSStyleRule from a CSSStyleSheet
  */
 
 const R_CHAR = /[\w-]/;

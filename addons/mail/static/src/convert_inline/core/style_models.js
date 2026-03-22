@@ -57,3 +57,15 @@ export class StyleInfo extends Map {
         return new StyleInfo(styleInfoEntries);
     }
 }
+
+export class ComputedStyle {
+    constructor(computedStyleProxy) {
+        this.computedStyleProxy = computedStyleProxy;
+    }
+    getPropertyValue(propertyName) {
+        return this.computedStyleProxy[propertyName];
+    }
+    getPropertyPriority() {
+        return "";
+    }
+}

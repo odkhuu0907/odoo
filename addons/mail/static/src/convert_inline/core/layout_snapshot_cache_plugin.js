@@ -1,6 +1,7 @@
 import { Plugin } from "../plugin";
 import { registry } from "@web/core/registry";
-import { generateLonghands } from "@mail/convert_inline/style_utils";
+import { generateLonghands } from "@mail/convert_inline/core/utils";
+import { ComputedStyle } from "./style_models";
 
 const BACKGROUND_VARIANTS = ["color", "image", "repeat", "size"];
 const CONTOUR_VARIANTS = ["width", "style", "color"];
@@ -119,9 +120,9 @@ export class LayoutSnapshotCachePlugin extends Plugin {
                 if (typeof key === "string" && !(key in target)) {
                     if (this.layoutDimensions !== layoutDimensions) {
                         console.warn(
-                            "Detected read on computedStyle with mismatched layoutDimensions"
+                            "Detected read on an non-stored key with mismatched layoutDimensions"
                         );
-                        // Don't pollute the actual target with invalid values.
+                        // Don't corrupt the actual target with inconsistent values.
                         target = {};
                     }
                     this.registerStyleProperty(key);
@@ -209,18 +210,7 @@ export class LayoutSnapshotCachePlugin extends Plugin {
         return range;
     }
 
-    /**
-     * Returns a cached view of `getComputedStyle`. The cache is long-lived if the element is in
-     * the reference HTML (associated with a given dimensionsKey), because the reference dimensions
-     * are fixed relative to that dimensionsKey, and the cache can be reused if
-     * this function is called on the same element.
-     * The cache is short-lived otherwise (it has its own scope), and a new call to this function
-     * will essentially generate a call to `getComputedStyle`.
-     *
-     * @param {HTMLElement} element
-     * @returns {Object} cached style
-     */
-    getComputedStyle(element) {
+    getComputedStyleProxy(element) {
         if (this.config.referenceDocument.contains(element)) {
             // Only the style of an element inside the referenceDocument can be cached, as
             // the HTML and CSS content inside that document are fixed during conversion.
@@ -234,6 +224,21 @@ export class LayoutSnapshotCachePlugin extends Plugin {
             return computedStylesMap.get(element);
         }
         return new Proxy({}, this.cachedComputedStyleProxyHandler(element));
+    }
+
+    /**
+     * Returns a cached view of `getComputedStyle`. The cache is long-lived if the element is in
+     * the reference HTML (associated with a given dimensionsKey), because the reference dimensions
+     * are fixed relative to that dimensionsKey, and the cache can be reused if
+     * this function is called on the same element.
+     * The cache is short-lived otherwise (it has its own scope), and a new call to this function
+     * will essentially generate a call to `getComputedStyle`.
+     *
+     * @param {HTMLElement} element
+     * @returns {ComputedStyle} cached style
+     */
+    getComputedStyle(element) {
+        return new ComputedStyle(this.getComputedStyleProxy(element));
     }
 
     /**
@@ -272,7 +277,7 @@ export class LayoutSnapshotCachePlugin extends Plugin {
      * `reference` if multiple measures have to be made on the same element.
      */
     getStylePropertyValue(element, propertyName) {
-        return this.getComputedStyle(element)[propertyName];
+        return this.getComputedStyleProxy(element)[propertyName];
     }
 
     /**

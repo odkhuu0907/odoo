@@ -1,6 +1,6 @@
 import { Plugin } from "../plugin";
 import { registry } from "@web/core/registry";
-import { NodeInfo } from "./email_vdom_models";
+import { NodeInfo } from "./vdom_models";
 
 export class VDomPlugin extends Plugin {
     static id = "vDom";

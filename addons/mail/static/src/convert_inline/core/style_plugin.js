@@ -2,7 +2,7 @@ import { Plugin } from "../plugin";
 // import { withSequence } from "@html_editor/utils/resource";
 import { parseCssText, parseSelector } from "@mail/convert_inline/css_parsers";
 import { registry } from "@web/core/registry";
-import { StyleInfo } from "./email_style_models";
+import { StyleInfo } from "./style_models";
 
 export class StylePlugin extends Plugin {
     static id = "style";
@@ -86,7 +86,7 @@ export class StylePlugin extends Plugin {
                 // part of a legit value, and other css functions may be
                 // invalid for a given mail client
                 computedStyle ??= this.getComputedStyle(element);
-                propertyInfo.value = computedStyle[propertyName];
+                propertyInfo.value = computedStyle.getPropertyValue(propertyName);
             }
         }
     }
@@ -104,7 +104,7 @@ export class StylePlugin extends Plugin {
         const simpleVar = getSimpleVar(value);
         if (simpleVar) {
             computedStyle ??= this.getComputedStyle(element);
-            value = computedStyle[simpleVar];
+            value = computedStyle.getPropertyValue(simpleVar);
             const recursionValue = this.getSimpleVarValue(value, element, computedStyle);
             if (recursionValue === undefined) {
                 if (value.includes("calc(") || value.includes("var(")) {

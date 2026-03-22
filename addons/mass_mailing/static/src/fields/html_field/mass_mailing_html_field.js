@@ -61,6 +61,7 @@ export class MassMailingHtmlField extends HtmlField {
                 "mass_mailing.assets_iframe_style",
                 "mass_mailing.assets_email_html_conversion",
             ],
+            services: this.env.services,
         });
         this.themeService = useService("mass_mailing.themes");
         this.ui = useService("ui");

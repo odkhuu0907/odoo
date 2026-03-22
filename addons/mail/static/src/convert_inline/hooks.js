@@ -1,4 +1,11 @@
-import { onMounted, onWillDestroy, onWillUnmount, status, useComponent } from "@odoo/owl";
+import {
+    onMounted,
+    onPatched,
+    onWillDestroy,
+    onWillUnmount,
+    status,
+    useComponent,
+} from "@odoo/owl";
 import { isBrowserSafari } from "@web/core/browser/feature_detection";
 import { registry } from "@web/core/registry";
 import { renderToElement, renderToFragment } from "@web/core/utils/render";
@@ -6,14 +13,16 @@ import { EmailHtmlConverter } from "@mail/convert_inline/email_html_converter";
 import { loadIframeBundles, loadIframe } from "@mail/convert_inline/iframe_utils";
 import { useService } from "@web/core/utils/hooks";
 
-export const EMAIL_DESKTOP_DIMENSIONS = Object.freeze({
-    width: 1320,
-    height: 1000,
-});
-export const EMAIL_MOBILE_DIMENSIONS = Object.freeze({
-    width: 360,
-    height: 1000,
-});
+export const DIMENSIONS = {
+    DESKTOP: Object.freeze({
+        width: 1320,
+        height: 1000,
+    }),
+    MOBILE: Object.freeze({
+        width: 360,
+        height: 1000,
+    }),
+};
 
 /**
  * Hook to handle email HTML conversion in a mail HtmlField.
@@ -22,15 +31,22 @@ export const EMAIL_MOBILE_DIMENSIONS = Object.freeze({
  * @param {Array<string>} [options.bundles] bundles to load for the conversion
  * @returns {Object}
  */
-export function useEmailHtmlConverter({ Plugins, bundles, targetRef, isVisible }) {
+export function useEmailHtmlConverter({ Plugins, bundles, services, targetRef, isVisible }) {
     let converter, reference, referenceDocument; // Element and Document in which the conversion takes place.
     let currentConfig = {};
+    let isReady = false;
     const cmp = useComponent();
     const convertInlineIframeService = useService("convert_inline_iframe");
     const referenceIframe = renderToElement("mail.EmailHtmlConverterReferenceIframe", {
         isBrowserSafari,
         isVisible,
     });
+    const {
+        promise: iframeSetup,
+        resolve: resolveIframeSetup,
+        reject: rejectIframeSetup,
+    } = Promise.withResolvers();
+
     const setupIframe = async () => {
         await convertInlineIframeService.readyPromise;
         if (status(cmp) === "destroyed") {
@@ -48,23 +64,10 @@ export function useEmailHtmlConverter({ Plugins, bundles, targetRef, isVisible }
                 padding: 0 !important;`
             );
         });
-        const loadPromise = Promise.all([contentPromise, assetsPromise]);
-        loadPromise.catch((error) => {
-            if (status(cmp) === "destroyed") {
-                // Ignore loading errors if the Component was destroyed, since the
-                // iframe was removed, there is nothing to load for.
-                return;
-            }
-            throw error;
-        });
-        return loadPromise;
+        await Promise.all([contentPromise, assetsPromise]);
+        return true;
     };
-    const { promise: iframeLoaded, resolve } = Promise.withResolvers();
-    if (!targetRef) {
-        setupIframe().then(resolve);
-    }
-
-    const updateLayoutDimensions = (dimensions = EMAIL_DESKTOP_DIMENSIONS) => {
+    const updateLayoutDimensions = (dimensions = DIMENSIONS.DESKTOP) => {
         const { width, height } = dimensions;
         referenceIframe.style.setProperty("max-width", `${width}px`, "important");
         referenceIframe.style.setProperty("min-width", `${width}px`, "important");
@@ -83,13 +86,20 @@ export function useEmailHtmlConverter({ Plugins, bundles, targetRef, isVisible }
             converter = undefined;
         }
     };
-    const prepareEmailHtmlConversion = async (fragment) => {
-        await iframeLoaded;
+    const unmountConverter = () => {
+        isReady = false;
         cleanupEmailHtmlConversion();
-        converter = new EmailHtmlConverter(undefined, cmp.env.services);
+    };
+    const prepareEmailHtmlConversion = async (fragment) => {
+        if (!(await iframeSetup)) {
+            return false;
+        }
+        cleanupEmailHtmlConversion();
+        converter = new EmailHtmlConverter(undefined, services);
         reference = renderToElement("mail.EmailHtmlConverterReference");
         reference.append(fragment);
         referenceDocument.body.append(reference);
+        return true;
     };
     const getCurrentConfig = (newConfig) => {
         if (newConfig) {
@@ -107,32 +117,45 @@ export function useEmailHtmlConverter({ Plugins, bundles, targetRef, isVisible }
         };
     };
     const convertToEmailHtml = async (fragment, config) => {
-        if (!isReady) {
+        if (!isReady || !(await prepareEmailHtmlConversion(fragment))) {
             return null;
         }
-        await prepareEmailHtmlConversion(fragment);
-        const htmlConverted = converter.convertToEmailHtml(getCurrentConfig(config));
+        if (!referenceIframe.isConnected) {
+            unmountConverter();
+            return null;
+        }
+        const htmlConverted = Promise.resolve(
+            converter.convertToEmailHtml(getCurrentConfig(config))
+        );
         if (!isVisible) {
-            return htmlConverted.then((emailHtml) => {
+            return htmlConverted.finally(() => {
                 cleanupEmailHtmlConversion();
-                return emailHtml;
             });
         }
         return htmlConverted;
     };
 
-    let isReady = false;
+    if (!targetRef) {
+        setupIframe().then(resolveIframeSetup, rejectIframeSetup);
+    }
     onMounted(() => {
-        isReady = true;
-        if (targetRef) {
-            setupIframe().then(resolve);
+        if (!targetRef || targetRef.el) {
+            isReady = true;
+        }
+        if (targetRef?.el) {
+            setupIframe().then(resolveIframeSetup, rejectIframeSetup);
         }
     });
-    onWillUnmount(() => {
-        isReady = false;
-        cleanupEmailHtmlConversion();
-    });
+    if (targetRef) {
+        onPatched(() => {
+            if (!targetRef.el) {
+                unmountConverter();
+            }
+        });
+    }
+    onWillUnmount(unmountConverter);
     onWillDestroy(() => {
+        resolveIframeSetup(false);
         referenceIframe.remove();
     });
 
@@ -141,7 +164,7 @@ export function useEmailHtmlConverter({ Plugins, bundles, targetRef, isVisible }
          * @param {DocumentFragment} fragment reference content to convert as
          *        email compliant HTML.
          * @param {Object} [config]
-         * @returns {Promise<string>} email compliant HTML.
+         * @returns {Promise<string|null>} email compliant HTML.
          */
         convertToEmailHtml,
         /**

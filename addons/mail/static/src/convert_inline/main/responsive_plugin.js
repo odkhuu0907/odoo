@@ -1,10 +1,11 @@
 import { Plugin } from "../plugin";
 import { registry } from "@web/core/registry";
-import { EMAIL_DESKTOP_DIMENSIONS, EMAIL_MOBILE_DIMENSIONS } from "../hooks";
 import { memoize } from "@web/core/utils/functions";
-
-import { Band, Block, Cluster } from "./email_responsive_models";
+import { Band, Block, Cluster } from "./responsive_models";
 import { blockTagNames } from "@html_editor/utils/blocks";
+import { DIMENSIONS } from "../hooks";
+
+const { DESKTOP, MOBILE } = DIMENSIONS;
 
 export class ResponsivePlugin extends Plugin {
     static id = "responsive";
@@ -97,8 +98,8 @@ export class ResponsivePlugin extends Plugin {
     // mobile and in desktop modes
 
     computeEmailHtmlStructure() {
-        this.parseWithDimensions(EMAIL_DESKTOP_DIMENSIONS);
-        this.parseWithDimensions(EMAIL_MOBILE_DIMENSIONS);
+        this.parseWithDimensions(DESKTOP);
+        this.parseWithDimensions(MOBILE);
     }
 
     parseWithDimensions(dimensions) {

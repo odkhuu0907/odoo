@@ -1,8 +1,9 @@
 import { registry } from "@web/core/registry";
 import { Plugin } from "../plugin";
-import { EMAIL_DESKTOP_DIMENSIONS, EMAIL_MOBILE_DIMENSIONS } from "../hooks";
-
 import { zip } from "@web/core/utils/arrays";
+import { DIMENSIONS } from "../hooks";
+
+const { DESKTOP, MOBILE } = DIMENSIONS;
 
 export class TableStrategyPlugin extends Plugin {
     static id = "tableStrategy";
@@ -49,8 +50,8 @@ export class TableStrategyPlugin extends Plugin {
     // as their direct ancestor
     hasTableLayout({ nodeInfo }) {
         let isTableCandidate;
-        const mobileBlock = this.getLayoutBlock(nodeInfo.referenceNode, EMAIL_MOBILE_DIMENSIONS);
-        const desktopBlock = this.getLayoutBlock(nodeInfo.referenceNode, EMAIL_DESKTOP_DIMENSIONS);
+        const mobileBlock = this.getLayoutBlock(nodeInfo.referenceNode, MOBILE);
+        const desktopBlock = this.getLayoutBlock(nodeInfo.referenceNode, DESKTOP);
         if (
             !desktopBlock ||
             !mobileBlock ||
@@ -70,8 +71,8 @@ export class TableStrategyPlugin extends Plugin {
             }
             const dRowEl = dBand.clusters[0].nodes[0];
             const mRowEl = mBand.clusters[0].nodes[0];
-            const dRowBlock = this.getLayoutBlock(dRowEl, EMAIL_DESKTOP_DIMENSIONS);
-            const mRowBlock = this.getLayoutBlock(mRowEl, EMAIL_MOBILE_DIMENSIONS);
+            const dRowBlock = this.getLayoutBlock(dRowEl, MOBILE);
+            const mRowBlock = this.getLayoutBlock(mRowEl, DESKTOP);
             if (
                 !dRowBlock ||
                 !mRowBlock ||

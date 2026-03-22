@@ -1,4 +1,4 @@
-import { assignDefaultElementOptions, LayoutCell, LayoutRow } from "./layout_models";
+import { assignDefaultElementOptions, LayoutCell, LayoutRow } from "../core/layout_models";
 
 export class HybridFluidRow extends LayoutRow {
     static template = "mail.HybridFluidRow";
