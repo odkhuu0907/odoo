@@ -1,4 +1,12 @@
-import { reactive, useEnv, useExternalListener, useLayoutEffect, useRef, useState, useSubEnv } from "@web/owl2/utils";
+import {
+    reactive,
+    useEnv,
+    useExternalListener,
+    useLayoutEffect,
+    useRef,
+    useState,
+    useSubEnv,
+} from "@web/owl2/utils";
 import { browser } from "@web/core/browser/browser";
 const sessionStorage = browser.sessionStorage;
 import { AutoComplete } from "@web/core/autocomplete/autocomplete";
@@ -14,20 +22,15 @@ import { registry } from "@web/core/registry";
 import { rpc } from "@web/core/network/rpc";
 import { mixCssColors } from "@web/core/utils/colors";
 import { router } from "@web/core/browser/router";
-import {
-    Component,
-    onMounted,
-    onWillStart,
-} from "@odoo/owl";
+import { Component, onMounted, onWillStart, onWillUnmount } from "@odoo/owl";
 import { standardActionServiceProps } from "@web/webclient/actions/action_service";
 import { fuzzyLevenshteinLookup } from "@web/core/utils/search";
 import { isBrowserSafari } from "@web/core/browser/feature_detection";
 
 export const ROUTES = {
-    descriptionScreen: 2,
-    paletteSelectionScreen: 3,
-    featuresSelectionScreen: 4,
-    themeSelectionScreen: 5,
+    descriptionScreen: 1,
+    themeSelectionScreen: 2,
+    setupStyleScreen: 3,
 };
 
 export const WEBSITE_TYPES = {
@@ -106,7 +109,6 @@ const MAX_NBR_DISPLAY_MAIN_THEMES = 3;
 async function getRecommendedThemes(orm, state, resultNbrMax = MAX_NBR_DISPLAY_MAIN_THEMES) {
     return orm.call("website", "configurator_recommended_themes", [], {
         industry_id: state.selectedIndustry.id,
-        palette: state.selectedPalette,
         result_nbr_max: resultNbrMax,
     });
 }
@@ -120,22 +122,6 @@ export class SkipButton extends Component {
     static props = {
         skip: Function,
     };
-}
-
-export class WelcomeScreen extends Component {
-    static template = "website.Configurator.WelcomeScreen";
-    static components = { SkipButton };
-    static props = {
-        skip: Function,
-        navigate: Function,
-    };
-    setup() {
-        this.state = useStore();
-    }
-
-    goToDescription() {
-        this.props.navigate(ROUTES.descriptionScreen);
-    }
 }
 
 export class DescriptionScreen extends Component {
@@ -235,7 +221,7 @@ export class DescriptionScreen extends Component {
             const res = fuzzyLevenshteinLookup(term, this.dictionarySet);
             correctedSet.add(res[0] || term);
         }
-        let terms = Array.from(correctedSet);
+        const terms = Array.from(correctedSet);
         const limit = 30;
         // `this.state.industries` is already sorted by hit count (from IAP).
         // That order should be kept after manipulating the recordset.
@@ -273,13 +259,11 @@ export class DescriptionScreen extends Component {
                 matches = matches.slice(0, limit);
             }
         }
-        if (matches.length === 0) {
-            matches = [{ label: term, id: -1 }];
-            terms = [term];
-        }
+
+        matches.push({ label: term, id: -1 });
         return matches.map((match) => ({
-            label: match.label,
-            labelTermOrder: this._getMatchTermOrder(match.label, terms),
+            label: match.id === -1 ? _t('Create "%s"', match.label) : match.label,
+            labelTermOrder: match.id === -1 ? null : this._getMatchTermOrder(match.label, terms),
             onSelect: () => this._setSelectedIndustry(match.label, match.id),
         }));
     }
@@ -350,7 +334,7 @@ export class DescriptionScreen extends Component {
                     unknown_industry: selectedIndustry.label,
                 });
             }
-            this.props.navigate(ROUTES.paletteSelectionScreen);
+            this.props.navigate(ROUTES.themeSelectionScreen);
         }
     }
     onConfiguratorScreenFocusin(ev) {
@@ -624,39 +608,32 @@ export class ThemeSelectionScreen extends ApplyConfiguratorScreen {
 
         this.uiService = useService("ui");
         this.orm = useService("orm");
-        this.maxNbrDisplayExtraThemes = 100;
+        this.maxNbrDisplayThemes = 100;
+        this.themesByStep = 6;
+        this.bottomPageTrigger = useRef("loadMoreThemes");
+        this.bottomPageObserver = null;
         const env = useEnv();
-        env.store["extraThemesLoaded"] = false;
-        env.store["extraThemes"] = [];
         this.state = useState(env.store);
-        this.themeSVGPreviews = [
-            useRef("ThemePreview1"),
-            useRef("ThemePreview2"),
-            useRef("ThemePreview3"),
-        ];
-        this.extraThemesButtonRef = useRef("extraThemesButton");
-        this.extraThemeSVGPreviews = [];
-        for (let i = 0; i < this.maxNbrDisplayExtraThemes; i++) {
-            this.extraThemeSVGPreviews.push(useRef(`ExtraThemePreview${i}`));
-        }
         onWillStart(async () => {
-            const themes = await getRecommendedThemes(this.orm, this.state);
-            if (!themes.length) {
-                await this.applyConfigurator("theme_default");
-            } else {
-                this.state.updateRecommendedThemes(themes);
+            await this.getThemes();
+            if (!this.state.themes.length) {
+                this.state.selectedTheme = "theme_default";
+                this.props.navigate(ROUTES.setupStyleScreen);
             }
         });
-
         onMounted(() => {
-            this.blockUiDuringImageLoading(this.state.themes, this.themeSVGPreviews);
+            this.bottomPageObserver = new IntersectionObserver((entries) => {
+                if (entries.some((entry) => entry.isIntersecting)) {
+                    this.loadNextThemes();
+                }
+            });
+            if (this.bottomPageTrigger.el) {
+                this.bottomPageObserver.observe(this.bottomPageTrigger.el);
+            }
         });
-
-        useLayoutEffect(
-            () =>
-                this.blockUiDuringImageLoading(this.state.extraThemes, this.extraThemeSVGPreviews),
-            () => [this.state.extraThemes]
-        );
+        onWillUnmount(() => {
+            this.bottomPageObserver?.disconnect();
+        });
     }
 
     /**
@@ -672,77 +649,49 @@ export class ThemeSelectionScreen extends ApplyConfiguratorScreen {
         );
     }
 
-    /**
-     * Transforms text svgs into svg elements and adds a loading effect that
-     * blocks the UI during the loading of the images inside those svg elements.
-     *
-     * @param {Array<Object>} themes - The text svgs.
-     * @param {Array} themeSVGPreviews - A reference to the svg elements.
-     */
-    blockUiDuringImageLoading(themes, themeSVGPreviews) {
-        if (!themes.length) {
-            // There is no svg to transform
-            return;
-        }
-        const proms = [];
-        this.uiService.block({ delay: 700 });
-        themes.forEach((theme, idx) => {
-            const svgEl = new DOMParser().parseFromString(
-                theme.svg,
-                "image/svg+xml"
-            ).documentElement;
-            for (const imgEl of svgEl.querySelectorAll("image")) {
-                proms.push(
-                    new Promise((resolve, reject) => {
-                        imgEl.addEventListener(
-                            "load",
-                            () => {
-                                resolve(imgEl);
-                            },
-                            { once: true }
-                        );
-                        imgEl.addEventListener(
-                            "error",
-                            () => {
-                                reject(imgEl);
-                            },
-                            { once: true }
-                        );
-                    })
-                );
-            }
-            themeSVGPreviews[idx].el.appendChild(svgEl);
-        });
-        // When all the images inside the svgs are loaded then remove the
-        // loading effect.
-        Promise.allSettled(proms).then(() => {
-            this.uiService.unblock();
-        });
+    chooseTheme(themeName) {
+        this.state.selectedTheme = themeName;
+        this.props.navigate(ROUTES.setupStyleScreen);
     }
 
-    async chooseTheme(themeName) {
-        await this.applyConfigurator(themeName);
-    }
-
-    async getMoreThemes() {
+    async getThemes() {
         this.uiService.block();
-        const themes = await getRecommendedThemes(
-            this.orm,
-            this.state,
-            this.maxNbrDisplayExtraThemes
-        );
-        // Filter the extra themes to not propose a theme that is already
-        // present in the main themes.
-        const mainThemeNames = this.state.themes.map((theme) => theme.name);
-        this.state.extraThemes = themes.filter(
-            (extraTheme) => !mainThemeNames.includes(extraTheme.name)
-        );
-        this.state.extraThemesLoaded = true;
+        const themes = await getRecommendedThemes(this.orm, this.state, this.maxNbrDisplayThemes);
+        this.state.allThemes = themes;
+        this.loadNextThemes();
         this.uiService.unblock();
     }
 
-    getExtraThemeName(idx) {
-        return this.state.extraThemes.length > idx && this.state.extraThemes[idx].name;
+    loadNextThemes() {
+        const allThemes = this.state.allThemes || [];
+        if (!allThemes.length) {
+            return;
+        }
+        const nbrThemesToDisplay = Math.min(
+            this.state.themes.length + this.themesByStep,
+            allThemes.length
+        );
+        this.state.themes = allThemes.slice(0, nbrThemesToDisplay);
+        if (nbrThemesToDisplay >= allThemes.length) {
+            this.bottomPageObserver?.disconnect();
+        }
+    }
+}
+
+export class SetupStyleScreen extends ApplyConfiguratorScreen {
+    static template = "website.Configurator.SetupStyleScreen";
+    setup() {
+        super.setup();
+        this.orm = useService("orm");
+        this.state = useStore();
+    }
+
+    changeTheme() {
+        this.props.navigate(ROUTES.themeSelectionScreen);
+    }
+
+    async startBuilding() {
+        await this.applyConfigurator(this.state.selectedTheme);
     }
 }
 
@@ -888,11 +837,9 @@ export function useStore() {
 
 export class Configurator extends Component {
     static components = {
-        WelcomeScreen,
         DescriptionScreen,
-        PaletteSelectionScreen,
-        FeaturesSelectionScreen,
         ThemeSelectionScreen,
+        SetupStyleScreen,
     };
     static template = "website.Configurator.Configurator";
     static props = { ...standardActionServiceProps };
@@ -961,16 +908,12 @@ export class Configurator extends Component {
     }
 
     get currentComponent() {
-        if (this.state.currentStep === ROUTES.descriptionScreen) {
-            return DescriptionScreen;
-        } else if (this.state.currentStep === ROUTES.paletteSelectionScreen) {
-            return PaletteSelectionScreen;
-        } else if (this.state.currentStep === ROUTES.featuresSelectionScreen) {
-            return FeaturesSelectionScreen;
-        } else if (this.state.currentStep === ROUTES.themeSelectionScreen) {
+        if (this.state.currentStep === ROUTES.themeSelectionScreen) {
             return ThemeSelectionScreen;
+        } else if (this.state.currentStep === ROUTES.setupStyleScreen) {
+            return SetupStyleScreen;
         }
-        return WelcomeScreen;
+        return DescriptionScreen;
     }
 
     get componentProps() {
@@ -978,7 +921,10 @@ export class Configurator extends Component {
             skip: this.skipConfigurator.bind(this),
             navigate: this.navigate.bind(this),
         };
-        if (this.state.currentStep === ROUTES.themeSelectionScreen) {
+        if (
+            this.state.currentStep === ROUTES.themeSelectionScreen ||
+            this.state.currentStep === ROUTES.setupStyleScreen
+        ) {
             props.clearStorage = this.clearStorage.bind(this);
         }
         return props;
@@ -1033,11 +979,7 @@ export class Configurator extends Component {
 
         const localState = JSON.parse(sessionStorage.getItem(this.storageItemName));
         if (localState) {
-            let themes = [];
-            if (localState.selectedIndustry && localState.selectedPalette) {
-                themes = await getRecommendedThemes(this.orm, localState);
-            }
-            return Object.assign(r, { ...localState, palettes, themes });
+            return Object.assign(r, { ...localState, palettes, themes: [] });
         }
 
         const features = {};
@@ -1065,6 +1007,7 @@ export class Configurator extends Component {
             formerSelectedPurpose: undefined,
             selectedIndustry: undefined,
             selectedPalette: undefined,
+            selectedTheme: undefined,
             recommendedPalette: undefined,
             defaultColors: defaultColors,
             palettes: palettes,
@@ -1082,6 +1025,7 @@ export class Configurator extends Component {
             logoAttachmentId: state.logoAttachmentId,
             selectedIndustry: state.selectedIndustry,
             selectedPalette: state.selectedPalette,
+            selectedTheme: state.selectedTheme,
             selectedPurpose: state.selectedPurpose,
             formerSelectedPurpose: state.formerSelectedPurpose,
             selectedType: state.selectedType,
