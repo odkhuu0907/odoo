@@ -66,7 +66,7 @@ export class LayoutStrategyPlugin extends Plugin {
         );
         attributeRules.processData(attributes, {
             getRuleArgs: (attributeValue) => [attributeValue, nodeInfo],
-            onViolation: (attributeName, attributeValue) => {
+            onFail: (attributeName, attributeValue) => {
                 if (
                     !this.delegateTo("update_invalid_template_node_attribute_overrides", {
                         attributeName,
@@ -108,7 +108,7 @@ export class LayoutStrategyPlugin extends Plugin {
         const filteredStyleInfo = new StyleInfo();
         propertyRules.processData(styleInfo, {
             getRuleArgs: (propertyInfo) => [propertyInfo.value, nodeInfo],
-            onSuccess: (propertyName, propertyInfo) => {
+            onPass: (propertyName, propertyInfo) => {
                 filteredStyleInfo.set(propertyName, propertyInfo);
             },
             onMiss: (propertyName) => {

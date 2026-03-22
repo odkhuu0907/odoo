@@ -79,83 +79,177 @@ export class ComputedStyle {
     }
 }
 
+/**
+ * Rules storage to evaluate a Map content (key/value pairs)
+ *
+ * Precedence of rule checks:
+ * - blocked             (no? continue | yes? fail)
+ * - predicate violation (no? continue | yes? fail)
+ * - allowed             (no? continue | yes? pass)
+ * - defaultAllowed      (no? fail     | yes? pass)
+ *
+ * During processData, key/value pairs can either trigger a:
+ * - pass if matching rules requirements are met
+ * - fail if a matching rule requirements are not met
+ * - miss if they are absent and required
+ * - fail if they are blocked, present and required
+ *   (blocked has precedence since required is a type of allowed rules)
+ */
 export class Rules {
-    required = new Set();
     allowed = new Set();
+    allowedMatcherKeys = new Set();
+    blocked = new Set();
+    blockedMatcherKeys = new Set();
+    required = new Set();
+    matchers = new Map();
     violationPredicates = new ArrayMap();
-    constructor({ strict = true } = {}) {
-        // When processing data in strict mode, triggers a violation if a key
-        // that is not in `allowed` is encountered.
-        this.strict = strict;
+    constructor({ defaultAllowed = false } = {}) {
+        // By default, a key that is not explicitly allowed will trigger
+        // a fail
+        this.defaultAllowed = defaultAllowed;
     }
-    has(key, required = false) {
+    allow(key, required = false) {
+        const { matcherKey, isExact } = this.getMatcher(key);
+        if (isExact) {
+            this.allowed.add(key);
+            if (required) {
+                this.required.add(key);
+            }
+        } else {
+            this.allowedMatcherKeys.add(matcherKey);
+        }
+    }
+    allowConditionally(key, violationPredicates, required = false) {
+        this.allow(key, required);
+        if (violationPredicates) {
+            const { matcherKey } = this.getMatcher(key);
+            this.violationPredicates.concat(violationPredicates, matcherKey);
+        }
+    }
+    hasAllowedRule(key, required = false) {
+        const { matcherKey, isExact } = this.getMatcher(key);
+        if (!isExact) {
+            return this.allowedMatcherKeys.has(matcherKey);
+        }
         if (required) {
             return this.required.has(key);
         }
         return this.allowed.has(key);
     }
-    add(key, required = false) {
-        this.allowed.add(key);
-        if (required) {
-            this.required.add(key);
+    block(key) {
+        const { matcherKey, isExact } = this.getMatcher(key);
+        if (isExact) {
+            this.blocked.add(key);
+        } else {
+            this.blockedMatcherKeys.add(matcherKey);
         }
     }
-    set(key, violationPredicates, required = false) {
-        this.add(key, required);
-        if (violationPredicates) {
-            this.violationPredicates.concat(violationPredicates, key);
+    hasBlockedRule(key) {
+        const { matcherKey, isExact } = this.getMatcher(key);
+        if (isExact) {
+            return this.blocked.has(key);
         }
-    }
-    get(key, required = false) {
-        if (!this.has(key)) {
-            this.add(key, required);
-        }
-        return this.violationPredicates.get(key);
-    }
-    requiredKeys() {
-        return this.required.keys();
-    }
-    allowedKeys() {
-        return this.allowed.keys();
+        return this.blockedMatcherKeys.has(matcherKey);
     }
     /**
-     * A rule passes if
+     * A rule passes the check if
      * - no violation predicate returned true
      * or
      * - at least one violation predicate returned false (bypass)
      *
-     * @param {string} key
+     * @param {Array} matcherKeys
      * @param  {...any} args
      * @returns {boolean}
      */
-    checkRule(key, ...args) {
-        const results = this.violationPredicates
-            .get(key)
+    checkRule(matcherKeys, ...args) {
+        const violationPredicates = matcherKeys
+            .map((matcherKey) => this.violationPredicates.get(matcherKey))
+            .flat();
+        const results = violationPredicates
             .map((predicate) => predicate(...args))
             .filter((result) => result !== undefined);
         return results.length === 0 || results.includes(false);
+    }
+    getMatcher(key) {
+        let matcherKey, matcher;
+        let isExact = false;
+        if (typeof key === "function") {
+            matcherKey = key;
+            if (!this.matchers.get(matcherKey)) {
+                this.matchers.set(matcherKey, key);
+            }
+            matcher = this.matchers.get(matcherKey);
+        } else if (key instanceof RegExp) {
+            const statelessFlags = key.flags.replace(/[gy]/g, "");
+            matcherKey = `re:${key.source}/${statelessFlags}`;
+            if (!this.matchers.get(matcherKey)) {
+                const statelessRegExp = new RegExp(key.source, statelessFlags);
+                this.matchers.set(matcherKey, (testKey) => statelessRegExp.test(testKey));
+            }
+            matcher = this.matchers.get(matcherKey);
+        } else if (typeof key === "string") {
+            matcherKey = `str:${key}`;
+            if (!this.matchers.get(matcherKey)) {
+                this.matchers.set(matcherKey, (testKey) => testKey === key);
+            }
+            matcher = this.matchers.get(matcherKey);
+            isExact = true;
+        }
+        return { matcherKey, matcher, isExact };
     }
     processData(
         dataMap,
         {
             getRuleArgs = (...args) => args,
-            onSuccess = () => {},
-            onViolation = () => {},
+            onPass = () => {},
+            onFail = () => {},
             onMiss = () => {},
         } = {}
     ) {
-        const missing = new Set(this.required);
-        for (const [key, value] of dataMap.entries()) {
-            if ((!this.strict || this.has(key)) && this.checkRule(key, ...getRuleArgs(value))) {
-                onSuccess(key, value);
-                if (this.has(key, true)) {
+        const missing = this.required.difference(this.blocked);
+        loopEntries: for (const [key, value] of dataMap.entries()) {
+            if (this.blocked.has(key)) {
+                onFail(key, value);
+                continue;
+            }
+            for (const matcherKey of this.blockedMatcherKeys) {
+                const matcher = this.matchers.get(matcherKey);
+                if (matcher(key)) {
+                    missing.delete(key);
+                    onFail(key, value);
+                    continue loopEntries;
+                }
+            }
+            const matcherKeys = [];
+            if (this.allowed.has(key)) {
+                const { matcherKey } = this.getMatcher(key);
+                matcherKeys.push(matcherKey);
+            }
+            for (const matcherKey of this.allowedMatcherKeys) {
+                const matcher = this.matchers.get(matcherKey);
+                if (matcher(key)) {
+                    matcherKeys.push(matcherKey);
+                }
+            }
+            if (
+                (this.defaultAllowed || matcherKeys.length > 0) &&
+                this.checkRule(matcherKeys, ...getRuleArgs(value))
+            ) {
+                onPass(key, value);
+                if (this.required.has(key)) {
                     missing.delete(key);
                 }
             } else {
-                onViolation(key, value);
+                onFail(key, value);
             }
         }
-        for (const key of missing) {
+        loopMissing: for (const key of missing) {
+            for (const matcherKey of this.blockedMatcherKeys) {
+                const matcher = this.matchers.get(matcherKey);
+                if (matcher(key)) {
+                    continue loopMissing;
+                }
+            }
             onMiss(key);
         }
     }
