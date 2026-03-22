@@ -1,4 +1,5 @@
 import { useChildSubEnv, useLayoutEffect, useRef, useState, useSubEnv } from "@web/owl2/utils";
+import { readonlySyntaxHighlightingEmbedding } from "@html_editor/others/embedded_components/core/syntax_highlighting/readonly_syntax_highlighting";
 import { AttachmentList } from "@mail/core/common/attachment_list";
 import { Composer } from "@mail/core/common/composer";
 import { ImStatus } from "@mail/core/common/im_status";
@@ -498,6 +499,30 @@ export class Message extends Component {
                     el.replaceChildren(renderToElement("mail.Message.messageLink", { message }));
                 }
             }
+        }
+        this.renderEmbeddedCodeBlocks(bodyEl);
+    }
+
+    renderEmbeddedCodeBlocks(bodyEl) {
+        const { name, Component, getProps } = readonlySyntaxHighlightingEmbedding;
+        const selector = `[data-embedded='${name}']`;
+        const embeddedElements = [...bodyEl.querySelectorAll(selector)];
+        if (bodyEl.matches(selector)) {
+            embeddedElements.unshift(bodyEl);
+        }
+        for (const el of embeddedElements) {
+            if (el.dataset.embeddedMounted === "1") {
+                continue;
+            }
+            const props = getProps(el);
+            el.replaceChildren();
+            const root = this.__owl__.app.createRoot(Component, {
+                props,
+                env: this.env,
+            });
+            const promise = root.mount(el);
+            promise.catch();
+            el.dataset.embeddedMounted = "1";
         }
     }
 
