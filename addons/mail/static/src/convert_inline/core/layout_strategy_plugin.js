@@ -55,12 +55,13 @@ export class LayoutStrategyPlugin extends Plugin {
     }
 
     processAttributes(templateNode, nodeInfo) {
-        // TODO EGGMAIL: refactor filter_content_plugin to use this
-        // and move this as a template_node_processors
         if (templateNode.nodeType !== Node.ELEMENT_NODE) {
             return;
         }
-        const attributeRules = this.processThrough("attribute_rules_processors", new Rules());
+        const attributeRules = this.processThrough(
+            "attribute_rules_processors",
+            new Rules({ defaultAllowed: true })
+        );
         const attributes = new Map(
             templateNode.getAttributeNames().map((name) => [name, templateNode.getAttribute(name)])
         );

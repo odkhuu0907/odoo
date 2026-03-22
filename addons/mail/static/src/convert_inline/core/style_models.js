@@ -126,6 +126,14 @@ export class Rules {
             this.violationPredicates.concat(violationPredicates, matcherKey);
         }
     }
+    block(key) {
+        const { matcherKey, isExact } = this.getMatcher(key);
+        if (isExact) {
+            this.blocked.add(key);
+        } else {
+            this.blockedMatcherKeys.add(matcherKey);
+        }
+    }
     hasAllowedRule(key, required = false) {
         const { matcherKey, isExact } = this.getMatcher(key);
         if (!isExact) {
@@ -135,14 +143,6 @@ export class Rules {
             return this.required.has(key);
         }
         return this.allowed.has(key);
-    }
-    block(key) {
-        const { matcherKey, isExact } = this.getMatcher(key);
-        if (isExact) {
-            this.blocked.add(key);
-        } else {
-            this.blockedMatcherKeys.add(matcherKey);
-        }
     }
     hasBlockedRule(key) {
         const { matcherKey, isExact } = this.getMatcher(key);
