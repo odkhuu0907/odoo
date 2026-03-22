@@ -505,9 +505,9 @@ class Request:
 # ruff: noqa: E402
 if typing.TYPE_CHECKING:
     HTTPRequest = werkzeug.wrappers.Request
-    from ._facade import DEFAULT_MAX_CONTENT_LENGTH
+    from ._facade import DEFAULT_MAX_CONTENT_LENGTH, MAX_FORM_SIZE  # noqa: F401
 else:
-    from ._facade import DEFAULT_MAX_CONTENT_LENGTH, HTTPRequest  # noqa: F401
+    from ._facade import DEFAULT_MAX_CONTENT_LENGTH, MAX_FORM_SIZE, HTTPRequest  # noqa: F401
 from .dispatcher import HttpDispatcher, _dispatchers
 from .geoip import GeoIP
 from .response import FutureResponse, Response
