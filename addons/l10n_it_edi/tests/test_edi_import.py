@@ -355,6 +355,90 @@ class TestItEdiImport(TestItEdi):
             ],
         }], applied_xml)
 
+    def test_receive_bill_bank_account_01(self):
+        """ When importing a vendor bill, if IBAN is present and the partner's found,
+            the related bank account must be linked or created.
+        """
+
+        banksy_partner = self.env['res.partner'].create({
+            'name': 'Banksy',
+            'vat': 'IT00313371213',
+            'l10n_it_codice_fiscale': '00313371213',
+            'country_id': self.env.ref('base.it').id,
+            'company_id': self.company.id,
+            'invoice_edi_format': 'it_edi_xml',
+        })
+
+        bank_name = 'UNICREDIT SPA'
+        Bank = self.env['res.bank']
+        # Search or create the bank
+        bank = (
+            Bank.search([('name', '=ilike', bank_name)])
+            or Bank.create({'name': bank_name.lower()})
+        )
+
+        iban = "IT75F0200839061000400xxxxx"
+        applied_xml = f"""
+            <xpath expr="//FatturaElettronicaBody/DatiPagamento/DettaglioPagamento" position="inside">
+                <IstitutoFinanziario>{bank_name}</IstitutoFinanziario>
+                <IBAN>{iban}</IBAN>
+                <ABI>02008</ABI>
+                <CAB>39061</CAB>
+                <BIC>UNCRITMMXXX</BIC>
+            </xpath>
+        """
+
+        # Import but don't check yet
+        invoice = self._assert_import_invoice('IT01234567889_FPR03.xml', [{}], applied_xml)
+
+        # Collect info on the created bank account
+        partner_bank_account = self.env['res.partner.bank'].search([
+            ('acc_number', '=', iban),
+            ('partner_id', '=', banksy_partner.id),
+            ('bank_id.name', '=', bank_name),
+            ('company_id', '=', self.company.id),
+        ])
+
+        self.assertRecordValues(invoice, [{
+            'partner_id': banksy_partner.id,
+            'partner_bank_id': partner_bank_account.id,
+        }])
+        self.assertEqual(partner_bank_account.bank_id, bank)
+
+    def test_receive_bill_bank_account_02(self):
+        """ When importing a vendor bill, if IBAN is present but the partner's not found,
+            the related bank account must NOT be created.
+        """
+        self.italian_partner_a.l10n_it_codice_fiscale = '00465840031'
+        self._assert_import_invoice('IT01234567889_FPR03.xml', [{
+            'partner_id': False,
+            'partner_bank_id': False,
+        }], """
+            <xpath expr="//FatturaElettronicaBody/DatiPagamento/DettaglioPagamento" position="inside">
+                <IBAN>IT75F0200839061000400xxxxx</IBAN>
+            </xpath>
+        """)
+
+    def test_receive_bill_bank_account_03(self):
+        """ When importing a vendor bill, if IBAN is present but the partner's not found,
+            a bank account from another partner MAY be linked.
+        """
+        iban = "IT75F0200839061000400xxxxx"
+        self.italian_partner_a.l10n_it_codice_fiscale = '00465840031'
+        other_partner_bank_account = self.env['res.partner.bank'].create({
+            'acc_number': iban,
+            'partner_id': self.italian_partner_a.id,
+            'company_id': self.company.id,
+        })
+        self._assert_import_invoice('IT01234567889_FPR03.xml', [{
+            'partner_id': False,
+            'partner_bank_id': other_partner_bank_account.id,
+        }], f"""
+            <xpath expr="//FatturaElettronicaBody/DatiPagamento/DettaglioPagamento" position="inside">
+                <IBAN>{iban}</IBAN>
+            </xpath>
+        """)
+
     def test_receive_bill_with_multiple_discounts_in_line(self):
         applied_xml = """
             <xpath expr="//FatturaElettronicaBody/DatiBeniServizi/DettaglioLinee[1]" position="inside">

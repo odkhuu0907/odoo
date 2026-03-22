@@ -1085,6 +1085,69 @@ class AccountMove(models.Model):
             'type_tax_use_domain': [('type_tax_use', '=', 'purchase' if incoming else 'sale')],
         }, []
 
+    def _l10n_it_edi_import_bank(self, tree, partner, message_to_log):
+        """ If a partner is found and an IBAN is present in the Payment
+            details of an imported bill, then find a related bank account,
+            or create it, and assign it to the invoice.
+        """
+        BankAccount = self.env['res.partner.bank']
+        Bank = self.env['res.bank']
+
+        bank_accounts = BankAccount
+        for el in tree.xpath('.//DatiPagamento/DettaglioPagamento'):
+
+            # Only for IBAN data in the XML
+            if not (iban := get_text(el, './IBAN')):
+                continue
+
+            # Search for bank
+            bic = get_text(el, './BIC')
+            bank_name = get_text(el, './IstitutoFinanziario')
+            bank = Bank.search(expression.OR(
+                []
+                + [[('name', '=ilike', bank_name)]] if bank_name else []
+                + [[('bic', '=', bic)]] if bic else []
+            ), limit=1)
+
+            bank_account_error = None
+            if (partner := self.partner_id) and self.partner_id.commercial_partner_id:
+                # If you have a partner, search or create the account
+                vals = {
+                    'account_number': iban,
+                    'partner': partner,
+                    'company': self.company_id,
+                    'extra_create_vals': {},
+                }
+                if bank:
+                    vals['extra_create_vals']['bank_id'] = bank.id
+                try:
+                    if bank_account := BankAccount._find_or_create_bank_account(**vals):
+                        bank_accounts |= bank_account
+                except UserError as e:
+                    bank_account_error = str(e)
+            else:
+                # If you don't have a partner, just look for the IBAN but don't create
+                bank_account = self.env['res.partner.bank'].sudo().with_context(active_test=False).search([
+                    ('acc_number', '=', iban),
+                    ('company_id', 'in', (self.company_id.id, False))
+                ], order='company_id', limit=1)
+                if bank_account:
+                    bank_accounts |= bank_account
+                else:
+                    bank_account_error = _("Partner and IBAN not found")
+
+            # No bank account found for this payment detail node
+            if bank_account_error:
+                bank_tags = ('Beneficiario', 'IstitutoFinanziario', 'IBAN', 'ABI', 'CAB', 'BIC', 'ModalitaPagamento')
+                message = Markup("<br/>").join((
+                    _("The bank account couldn't be fetched: %s", bank_account_error),
+                    _("Useful informations from XML file:"),
+                    self._compose_info_message(tree, [f'.//DatiPagamento//{tag}' for tag in bank_tags])
+                ))
+                message_to_log.append(message)
+
+        return bank_accounts, message_to_log
+
     def _l10n_it_edi_import_invoice(self, invoice, data, is_new):
         """ Decodes a l10n_it_edi move into an Odoo move.
 
@@ -1222,34 +1285,10 @@ class AccountMove(models.Model):
 
             # Bank account. <2.4.2.13>
             if self.move_type not in ('out_invoice', 'in_refund'):
-                if acc_number := get_text(tree, './/DatiPagamento/DettaglioPagamento/IBAN'):
-                    if self.partner_id and self.partner_id.commercial_partner_id:
-                        bank = self.env['res.partner.bank'].search([
-                            ('acc_number', '=', acc_number),
-                            ('partner_id', '=', self.partner_id.commercial_partner_id.id),
-                            ('company_id', 'in', [self.company_id.id, False])
-                        ], order='company_id', limit=1)
-                    else:
-                        bank = self.env['res.partner.bank'].search([
-                            ('acc_number', '=', acc_number),
-                            ('company_id', 'in', [self.company_id.id, False])
-                        ], order='company_id', limit=1)
-                    if bank:
-                        self.partner_bank_id = bank
-                    else:
-                        message = Markup("<br/>").join((
-                            _("Bank account not found, useful informations from XML file:"),
-                            self._compose_info_message(tree, [
-                                './/DatiPagamento//Beneficiario',
-                                './/DatiPagamento//IstitutoFinanziario',
-                                './/DatiPagamento//IBAN',
-                                './/DatiPagamento//ABI',
-                                './/DatiPagamento//CAB',
-                                './/DatiPagamento//BIC',
-                                './/DatiPagamento//ModalitaPagamento'
-                            ])
-                        ))
-                        message_to_log.append(message)
+                bank_accounts, message_to_log = self._l10n_it_edi_import_bank(tree, partner, message_to_log)
+                if bank_accounts:
+                    self.partner_bank_id = bank_accounts[0]
+
             elif elements := tree.xpath('.//DatiPagamento/DettaglioPagamento'):
                 message = Markup("<br/>").join((
                     _("Bank account not found, useful informations from XML file:"),

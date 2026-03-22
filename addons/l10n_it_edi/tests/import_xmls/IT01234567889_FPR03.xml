@@ -108,6 +108,7 @@
                 <PrezzoTotale>25.00</PrezzoTotale>
                 <AliquotaIVA>22.00</AliquotaIVA>
             </DettaglioLinee>
+            <DatiRiepilogo>
                 <AliquotaIVA>22.00</AliquotaIVA>
                 <ImponibileImporto>29.00</ImponibileImporto>
                 <Imposta>6.38</Imposta>
