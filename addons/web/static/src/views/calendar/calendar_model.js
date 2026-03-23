@@ -578,7 +578,14 @@ export class CalendarModel extends Model {
         // Compute the domain
         const domain = [];
         for (const field in authorizedValues) {
-            domain.push([field, "in", authorizedValues[field]]);
+            if (field === 'partner_ids') {
+                domain.push('|');
+                domain.push([field, "in", authorizedValues[field]]);
+                domain.push(['partner_id', "in", authorizedValues[field]]);
+            }
+            else {
+                domain.push([field, "in", authorizedValues[field]]);
+            }
         }
         for (const field in avoidValues) {
             if (avoidValues[field].length > 0) {
