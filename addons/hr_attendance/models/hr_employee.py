@@ -83,6 +83,16 @@ class HrEmployee(models.Model):
 
         return res
 
+    def action_archive(self):
+        super().action_archive()
+        # check-out all checked-in employees.
+        self.env['hr.attendance'].search([
+            ('employee_id', 'in', self.ids),
+            ('check_out', '=', False),
+        ]).write({
+            'check_out': fields.Datetime.now(),
+        })
+
     @api.depends('parent_id')
     def _compute_attendance_manager(self):
         for employee in self:
