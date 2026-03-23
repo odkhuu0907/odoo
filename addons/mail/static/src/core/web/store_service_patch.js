@@ -89,16 +89,14 @@ const StorePatch = {
     /**
      * @param {string} resModel
      * @param {number[]} resIds
-     * @param {number|undefined} defaultActivityTypeId
+     * @param {Object|undefined} [predifinedContext] Context values to pass to the activity form view as default_*
      */
-    async scheduleActivity(resModel, resIds, defaultActivityTypeId = undefined) {
+    async scheduleActivity(resModel, resIds, predifinedContext = undefined) {
         const context = {
             active_model: resModel,
             active_ids: resIds,
             active_id: resIds[0],
-            ...(defaultActivityTypeId !== undefined
-                ? { default_activity_type_id: defaultActivityTypeId }
-                : {}),
+            ...(predifinedContext !== undefined ? { ...predifinedContext } : {}),
         };
         await new Promise((resolve) =>
             this.env.services.action.doAction(
