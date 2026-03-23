@@ -213,10 +213,15 @@ will update the cost of every lot/serial number in stock."),
         valuation_layer_groups = self._get_valuation_layer_groups()
         # Browse all products and compute products' quantities_dict in batch.
         group_mapping = {product: aggregates for product, *aggregates in valuation_layer_groups}
+        self._with_valuation_context()
         for product in self:
             aggregates = group_mapping.get(product._origin, (0, 0))
             vals = product._prepare_valuation_layer_field_values(aggregates)
             product.update(vals)
+
+    def _with_valuation_context(self):
+        valued_locations_ids = [location.id for location in self.env['stock.location'].search([]) if location._should_be_valued()]
+        return self.with_context(location=valued_locations_ids)
 
     # -------------------------------------------------------------------------
     # Actions
