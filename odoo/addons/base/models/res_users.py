@@ -206,6 +206,14 @@ class Groups(models.Model):
     def _check_one_user_type(self):
         self.users._check_one_user_type()
 
+    @api.constrains('view_access')
+    def _check_inherited_view_groups(self):
+        for view in self.view_access:
+            if view.inherit_id and view.mode != 'primary':
+                raise ValidationError(_(
+                    "Inherited view cannot have 'Groups' define on the record. Use 'groups' attributes inside the view definition"
+                ))
+
     @api.ondelete(at_uninstall=False)
     def _unlink_except_settings_group(self):
         classified = self.env['res.config.settings']._get_classified_fields()
