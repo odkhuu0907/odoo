@@ -381,10 +381,10 @@ export class Checkout extends Interaction {
             amountDelivery.querySelector('span[name="o_message_no_dm_set"]')?.classList.add('d-none');
             amountDelivery.classList.remove('d-none');
         }
-
         amountDelivery.innerHTML = result.amount_delivery;
-        amountUntaxed.innerHTML = result.amount_untaxed;
-
+        if (amountUntaxed) {
+            amountUntaxed.innerHTML = result.amount_untaxed;
+        }
         amountTax.outerHTML = result.amount_tax_lines;
         amountTotal.forEach(total => total.innerHTML = result.amount_total);
     }
