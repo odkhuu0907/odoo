@@ -6,6 +6,7 @@ from odoo import api, fields, models
 
 class StockPackageType(models.Model):
     _name = 'stock.package.type'
+    _inherit = ['barcode.uniqueness.mixin']
     _description = "Stock package type"
     _order = "sequence, id"
 

@@ -23,7 +23,7 @@ PY_OPERATORS = {
 
 class StockLot(models.Model):
     _name = 'stock.lot'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'barcode.uniqueness.mixin']
     _description = 'Lot/Serial'
     _check_company_auto = True
     _order = 'name, id'
@@ -101,14 +101,19 @@ class StockLot(models.Model):
                 return self.env['stock.lot'].generate_lot_names(last_serial.name, 2)[1]['lot_name']
         return False
 
+    def _get_barcode_fname(self):
+        """ Returns the name of the field containing the barcode to check for uniqueness. """
+        return ['name']
+
+    @api.constrains('name')
+    def _check_barcode_uniqueness(self):
+        self._check_duplicated_barcodes(self.mapped('name'), ['product.product'])
+
     @api.constrains('name', 'product_id', 'company_id')
     def _check_unique_lot(self):
         domain = [('product_id', 'in', self.product_id.ids),
                   ('name', 'in', self.mapped('name'))]
         groupby = ['company_id', 'product_id', 'name']
-        if any(not lot.company_id for lot in self):
-            # We need to check across other companies to not have duplicates between 'no-company' and a company.
-            self = self.sudo()
         records = self.with_context(skip_preprocess_gs1=True)._read_group(domain, groupby, ['__count'], order='company_id DESC')
         error_message_lines = set()
         cross_lots = {}
