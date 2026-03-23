@@ -108,6 +108,7 @@ export class PivotRenderer extends Component {
         if (formatType === "monetary") {
             if (cell.currencyIds.length > 1) {
                 formatOptions.currencyId = user.activeCompany.currency_id;
+                formatOptions.field.aggregator = "sum_currency";
                 return {
                     rawValue: cell.value,
                     value: formatter(cell.value, formatOptions),
