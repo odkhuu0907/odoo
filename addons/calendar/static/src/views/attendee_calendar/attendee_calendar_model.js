@@ -15,6 +15,9 @@ export class AttendeeCalendarModel extends CalendarModel {
         super.setup(...arguments);
         this.dialog = services.dialog;
         this.rpc = rpc;
+        this.activeTemporaryPartnerIds = [];
+        this.disabledPartnerFilterIds = [];
+        this.hasInitialized = false;
     }
 
     /**
@@ -38,6 +41,127 @@ export class AttendeeCalendarModel extends CalendarModel {
 
     get attendees() {
         return this.data.attendees;
+    }
+
+    uniquePartnerIds(partnerIds) {
+        return [...new Set(partnerIds.filter(Boolean))];
+    }
+
+    getPartnerFilterIds(filters, { activeOnly = false } = {}) {
+        return this.uniquePartnerIds(
+            filters
+                .filter(
+                    (filter) =>
+                        filter.type !== "all" && filter.value && (!activeOnly || filter.active)
+                )
+                .map((filter) => filter.value)
+        );
+    }
+
+    isTemporaryPartnerFilterMode(fieldName) {
+        return fieldName === "partner_ids" && !!this.meta?.context?.calendar_temporary_filter;
+    }
+
+    getTemporaryPartnerFilterIds() {
+        if (!this.isTemporaryPartnerFilterMode("partner_ids")) {
+            return [];
+        }
+        return this.activeTemporaryPartnerIds;
+    }
+
+    getActionTemporaryPartnerFilterIds() {
+        return this.uniquePartnerIds(
+            this.meta?.context?.calendar_temporary_partner_filter_ids || []
+        );
+    }
+
+    updateCalendarFiltersContext(filters = []) {
+        const activePartnerIds = this.getPartnerFilterIds(filters, { activeOnly: true });
+        const isTemporaryPartnerFilterMode = this.isTemporaryPartnerFilterMode("partner_ids");
+        if (isTemporaryPartnerFilterMode) {
+            this.activeTemporaryPartnerIds = activePartnerIds;
+        } else {
+            this.activeTemporaryPartnerIds = [];
+            this.disabledPartnerFilterIds = [];
+            this.hasInitialized = false;
+        }
+        user.updateContext({
+            calendar_filters: {
+                all: filters.find((filter) => filter.type === "all")?.active ?? false,
+                user: filters.find((filter) => filter.type === "user")?.active ?? false,
+                temporary: isTemporaryPartnerFilterMode,
+                partner_ids: activePartnerIds,
+            },
+        });
+    }
+
+    makeTemporaryPartnerFilter(partnerId, label) {
+        return {
+            type: "temporary",
+            recordId: `temporary_${partnerId}`,
+            value: partnerId,
+            label,
+            active: true,
+            canRemove: false,
+            colorIndex: partnerId,
+            hasAvatar: !!partnerId,
+        };
+    }
+
+    async applyTemporaryPartnerFilters(filters) {
+        const savedActivePartnerIds = this.getPartnerFilterIds(filters, { activeOnly: true });
+        const temporaryPartnerIds = this.uniquePartnerIds([
+            ...savedActivePartnerIds,
+            ...this.getActionTemporaryPartnerFilterIds(),
+            ...(this.hasInitialized ? this.getTemporaryPartnerFilterIds() : []),
+        ]);
+        const disabledPartnerIdSet = new Set(this.disabledPartnerFilterIds);
+        const activeTemporaryPartnerIds = this.hasInitialized
+            ? temporaryPartnerIds.filter((partnerId) => !disabledPartnerIdSet.has(partnerId))
+            : temporaryPartnerIds;
+        if (!activeTemporaryPartnerIds.length) {
+            return filters;
+        }
+        this.activeTemporaryPartnerIds = activeTemporaryPartnerIds;
+        this.hasInitialized = true;
+        const temporaryPartnerIdSet = new Set(activeTemporaryPartnerIds);
+        const updatedFilters = filters.map((filter) => {
+            if (filter.type === "all") {
+                return {
+                    ...filter,
+                    active: false,
+                };
+            }
+            return {
+                ...filter,
+                active: temporaryPartnerIdSet.has(filter.value),
+            };
+        });
+        const existingPartnerIds = new Set(this.getPartnerFilterIds(updatedFilters));
+        const missingPartnerIds = activeTemporaryPartnerIds.filter(
+            (partnerId) => !existingPartnerIds.has(partnerId)
+        );
+        if (!missingPartnerIds.length) {
+            return updatedFilters;
+        }
+        const partners = await this.orm.searchRead(
+            "res.partner",
+            [["id", "in", missingPartnerIds]],
+            ["display_name"],
+            {
+                context: { active_test: false },
+            }
+        );
+        const partnerById = new Map(partners.map((partner) => [partner.id, partner]));
+        for (const partnerId of missingPartnerIds) {
+            updatedFilters.push(
+                this.makeTemporaryPartnerFilter(
+                    partnerId,
+                    partnerById.get(partnerId)?.display_name || this.defaultFilterLabel
+                )
+            );
+        }
+        return updatedFilters;
     }
 
     /**
@@ -78,14 +202,70 @@ export class AttendeeCalendarModel extends CalendarModel {
     async loadFilterSection(fieldName, filterInfo, previousSection) {
         const result = await super.loadFilterSection(fieldName, filterInfo, previousSection);
         if (result?.filters) {
-            user.updateContext({
-                calendar_filters: {
-                    all: result?.filters?.find((f) => f.type == "all")?.active ?? false,
-                    user: result?.filters?.find((f) => f.type == "user")?.active ?? false,
-                },
-            });
+            if (this.isTemporaryPartnerFilterMode(fieldName)) {
+                result.filters = await this.applyTemporaryPartnerFilters(result.filters);
+            }
+            this.updateCalendarFiltersContext(result.filters);
         }
         return result;
+    }
+
+    async createFilter(fieldName, filterValue) {
+        if (!this.isTemporaryPartnerFilterMode(fieldName)) {
+            return super.createFilter(...arguments);
+        }
+        const filterValues = Array.isArray(filterValue) ? filterValue : [filterValue];
+        const filterValueSet = new Set(filterValues);
+        this.disabledPartnerFilterIds = this.disabledPartnerFilterIds.filter(
+            (partnerId) => !filterValueSet.has(partnerId)
+        );
+        this.activeTemporaryPartnerIds = this.uniquePartnerIds([
+            ...this.activeTemporaryPartnerIds,
+            ...filterValues,
+        ]);
+        return super.createFilter(...arguments);
+    }
+
+    async updateFilters(fieldName, filters, active) {
+        if (!this.isTemporaryPartnerFilterMode(fieldName)) {
+            return super.updateFilters(...arguments);
+        }
+        this.keepLast.add(Promise.resolve());
+        const filterPartnerIds = this.getPartnerFilterIds(filters);
+        const filterPartnerIdSet = new Set(filterPartnerIds);
+        for (const filter of filters) {
+            filter.active = active;
+        }
+        if (active) {
+            this.disabledPartnerFilterIds = this.disabledPartnerFilterIds.filter(
+                (partnerId) => !filterPartnerIdSet.has(partnerId)
+            );
+        } else {
+            this.disabledPartnerFilterIds = this.uniquePartnerIds([
+                ...this.disabledPartnerFilterIds,
+                ...filterPartnerIds,
+            ]);
+        }
+        this.updateCalendarFiltersContext(this.data.filterSections[fieldName]?.filters || []);
+        await this.debouncedLoad();
+    }
+
+    async unlinkFilter(fieldName, recordId) {
+        if (this.isTemporaryPartnerFilterMode(fieldName)) {
+            const section = this.data.filterSections[fieldName];
+            const filter = section?.filters.find(
+                (currentFilter) => currentFilter.recordId === recordId
+            );
+            if (filter?.value) {
+                this.activeTemporaryPartnerIds = this.activeTemporaryPartnerIds.filter(
+                    (partnerId) => partnerId !== filter.value
+                );
+                this.disabledPartnerFilterIds = [
+                    ...new Set([...this.disabledPartnerFilterIds, filter.value]),
+                ];
+            }
+        }
+        return super.unlinkFilter(...arguments);
     }
 
     /**
