@@ -193,6 +193,8 @@ class HrEmployeeBase(models.AbstractModel):
             })
 
         for employee in employees:
+            seen_historical_ids = []
+            history_taken_per_allocation = defaultdict(float)
             for leave_type in leave_types:
                 allocations_with_date_to = self.env['hr.leave.allocation']
                 allocations_without_date_to = self.env['hr.leave.allocation']
@@ -230,6 +232,61 @@ class HrEmployeeBase(models.AbstractModel):
                             # to give a warning if the total exceeds what will be accrued.
                             if allocation.date_from > leave.date_to.date() or (allocation.date_to and allocation.date_to < leave.date_from.date()):
                                 continue
+
+                            leave_period_end = False
+                            if allocation.allocation_type == 'accrual':
+                                level, _idx = allocation._get_current_accrual_plan_level_id(leave.date_from.date())
+                                carryover_date = allocation._get_carryover_date(leave.date_from.date())
+                                leave_period_end = level._get_next_date(leave.date_from.date())
+
+                            if allocation.lastcall and carryover_date <= allocation.lastcall:
+                                interval_start = leave.date_from
+                                interval_end = min(leave.date_to, datetime.combine(leave_period_end, time.max))
+                                duration_info = employee._get_calendar_attendances(
+                                    interval_start.replace(tzinfo=pytz.UTC),
+                                    interval_end.replace(tzinfo=pytz.UTC)
+                                )
+                                slice_duration = duration_info['hours' if leave_unit == 'hours' else 'days']
+
+                                gross_accrued_past = 0
+                                check_date = allocation.date_from
+                                while check_date < carryover_date:
+                                    h_level, _h_idx = allocation._get_current_accrual_plan_level_id(check_date)
+                                    if not h_level:
+                                        check_date += relativedelta(days=1)
+                                        continue
+                                    gross_accrued_past += h_level.added_value
+                                    next_accrual = h_level._get_next_date(check_date)
+                                    check_date = next_accrual if next_accrual > check_date else check_date + relativedelta(
+                                        days=1)
+
+                                bal_at_reset = round(gross_accrued_past - history_taken_per_allocation[allocation], 2)
+
+                                if level.action_with_unused_accruals == 'maximum':
+                                    cap = level.postpone_max_days
+                                    if leave_unit == 'hours':
+                                        cap = cap / (employee.sudo().resource_id.calendar_id.hours_per_day or 8)
+
+                                    theoretical = min(bal_at_reset, cap)
+                                    actual = min(max(0, bal_at_reset - slice_duration), cap)
+                                    deduction_amount = round(theoretical - actual, 2)
+                                else:
+                                    deduction_amount = slice_duration
+
+                                if deduction_amount > 0:
+                                    actual_delta = min(deduction_amount, leave_type_data[allocation]['virtual_remaining_leaves'])
+                                    leave_type_data[allocation]['virtual_leaves_taken'] += actual_delta
+                                    leave_type_data[allocation]['virtual_remaining_leaves'] -= actual_delta
+                                    if leave.state == 'validate':
+                                        leave_type_data[allocation]['leaves_taken'] += actual_delta
+                                        leave_type_data[allocation]['remaining_leaves'] -= actual_delta
+
+                                history_taken_per_allocation[allocation] += slice_duration
+                                seen_historical_ids.append(leave.id)
+                                leave_duration -= slice_duration
+                                if round(leave_duration, 2) <= 0:
+                                    break
+
                             interval_start = max(
                                 leave.date_from,
                                 datetime.combine(allocation.date_from, time.min)
