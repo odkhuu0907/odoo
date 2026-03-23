@@ -145,14 +145,15 @@ class MailMessage(models.Model):
             values.update(
                 {
                     "reactions": reaction_groups,
-                    "author_id": {
-                        "id": message.author_id.id,
-                        "name": message.author_id.name,
-                        "avatar_128_access_token": message.author_id._get_avatar_128_access_token(),
-                    },
                     "thread": {"model": values["model"], "id": values["res_id"]},
-                }
+                },
             )
+            if message.author_id:
+                values["author_id"] = {
+                    "id": message.author_id.id,
+                    "name": message.author_id.name,
+                    "avatar_128_access_token": message.author_id._get_avatar_128_access_token(),
+                }
         return vals_list
 
     def _portal_message_format_attachments(self, attachment_values):
