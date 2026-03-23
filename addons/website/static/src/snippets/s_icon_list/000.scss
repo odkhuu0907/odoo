@@ -1,0 +1,43 @@
+.s_icon_list {
+    --IconList__icon-content: "\f00c";
+    --IconList__icon-width: 1.5em;
+    --IconList__icon-color: var(--o-cc1-btn-primary);
+    --IconList__icon-bg-color: #{fade-currentColor(10%)};
+    --IconList__items-spacing: #{map-get($spacers, 3)};
+
+    ul:not(.o_checklist) {
+        display: flex;
+        flex-direction: column;
+        gap: var(--IconList__items-spacing);
+        list-style: none;
+
+        > li {
+            position: relative;
+
+            &:not(.oe-nested)::before {
+                position: absolute;
+                inset-inline-start: 0;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                margin-inline-start: calc((var(--IconList__icon-width) + #{map-get($spacers, 2)}) * -1);
+                width: var(--IconList__icon-width);
+                border-radius: 100%;
+                background: var(--IconList__icon-bg-color);
+                color: var(--IconList__icon-color);
+                font-family: "FontAwesome";
+                content: var(--IconList__icon-content);
+            }
+
+            &:not(.oe-nested) > ul {
+                margin-top: var(--IconList__items-spacing);
+            }
+        }
+    }
+}
+
+@for $index from 1 through 5 {
+    .o_cc#{$index} .s_icon_list {
+        --IconList__icon-color: var(--o-cc#{$index}-btn-primary);
+    }
+}
