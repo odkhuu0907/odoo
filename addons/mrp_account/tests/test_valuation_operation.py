@@ -1,5 +1,6 @@
 # Part of Odoo. See LICENSE file for full copyright and licensing details.
 """ Implementation of "INVENTORY VALUATION TESTS (With valuation layers)" spreadsheet. """
+from odoo import Command
 
 from odoo.addons.mrp_account.tests.common import TestBomPriceOperationCommon
 from odoo.tests import Form
@@ -75,3 +76,32 @@ class TestMrpValuationOperationStandard(TestBomPriceOperationCommon):
     #         {'product_id': self.scrap_wood.id, 'value': (PRICE + 10) * byproduct_cost_share},
     #         {'product_id': self.glass.id, 'value': 10},
     #     ])
+
+    def test_fifo_cost_scrap_kit_product(self):
+        """Verify that scrapping a Kit correctly propagates FIFO valuation to the exploded component moves.
+        """
+        kit_product = self._create_product("kit", 0, 0)
+        self.screw.categ_id = self.category_fifo
+        self.env['mrp.bom'].create({
+            'product_id': kit_product.id,
+            'product_tmpl_id': kit_product.product_tmpl_id.id,
+            'product_qty': 1,
+            'type': 'phantom',
+            'company_id': False,
+            'bom_line_ids': [Command.create({
+                'product_id': self.screw.id,
+                'product_qty': 1,
+            })],
+        })
+        self._make_in_move(self.screw, 100, 20)
+        self.assertEqual(self.screw.standard_price, 15.0)
+        scrap = self.env['stock.scrap'].create({
+            'product_id': kit_product.id,
+            'product_uom_id': kit_product.uom_id.id,
+            'scrap_qty': 100.0,
+        })
+        scrap.do_scrap()
+
+        self.assertRecordValues(scrap.move_ids,
+            [{'product_id': self.screw.id, 'value': 1000.0}])
+        self.assertEqual(self.screw.standard_price, 20.0)
