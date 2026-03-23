@@ -347,3 +347,81 @@ class TestSafeEvalRuntime(TransactionCase):
         """
         with self.assertRaises(SyntaxError):
             safe_eval(dedent(expr), self.unsafe_context, mode='exec')
+
+    @mute_logger('odoo.tools.safe_eval.runtime')
+    def test_check_generator(self):
+        # Not listen `YIELD` event for external generator
+        expr = """
+            gen = get_generator()
+            list(gen)
+        """
+
+        def get_generator():
+            _local_var = self.unsafe_context['UnsafeClass']
+            yield self.unsafe_context['UnsafeClass']
+
+        safe_ctx = {
+            'get_generator': get_generator,
+        }
+        safe_eval(dedent(expr), safe_ctx, mode='exec')
+
+        # Attempt to use a dangerous object (caught in `safe_call`)
+        expr = """
+            g = (UnsafeClass() for _ in [0])
+        """
+        safe_eval(dedent(expr), self.unsafe_context, mode='exec')
+        with self.assertRaises(UnsafeObjectError):
+            list(self.unsafe_context['g'])
+
+        # Attempt to hide a dangerous object (caught by the `YIELD` event)
+        expr = """
+            g = (UnsafeClass for _ in [0])
+            use_generator(g)
+        """
+        self.unsafe_context.update(
+            # External logic that uses a generator
+            # Regardless of the usage, the context must be checked
+            use_generator=lambda g: list(g),  # noqa: PLW0108
+        )
+        with self.assertRaisesRegex(ValueError, '^UnsafeObjectError'):
+            safe_eval(dedent(expr), self.unsafe_context, mode='exec')
+
+        # Attempt to alter the generator's context by modifying globals
+        # (caught by the `YIELD` event)
+        expr = """
+            d['g'] = (d['foo'] for _ in [0])
+            use_generator(d)
+        """
+
+        def use_generator_1(d):
+            # Make the generator's context unsafe
+            d['foo'] = self.unsafe_context['UnsafeClass']
+            # Attempt to consume the generator
+            list(d['g'])  # Triggers `UnsafeObjectError`
+
+        safe_ctx = {
+            'd': {},
+            'use_generator': use_generator_1,
+        }
+        with self.assertRaisesRegex(ValueError, '^UnsafeObjectError'):
+            safe_eval(dedent(expr), safe_ctx, mode='exec')
+
+        # Attempt to alter the generator's context by modifying locals
+        # (caught by the `YIELD` event)
+        expr = """
+            d={}
+            g = (d['foo'] for d in [d])
+            use_generator(g,d)
+        """
+
+        def use_generator_2(g, d):
+            # Make the generator's context unsafe
+            d['foo'] = self.unsafe_context['UnsafeClass']
+            # Attempt to consume the generator
+            return list(g)  # Triggers `UnsafeObjectError`
+
+        safe_ctx = {
+            'use_generator': use_generator_2,
+        }
+        with self.assertRaisesRegex(ValueError, '^UnsafeObjectError'):
+            safe_eval(dedent(expr), safe_ctx, mode='exec')

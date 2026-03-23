@@ -19,6 +19,7 @@ import contextvars
 import dis
 import functools
 import gc
+import inspect
 import logging
 import os
 import re
@@ -26,7 +27,7 @@ import sys
 import types
 import typing
 import zoneinfo
-from collections import defaultdict, OrderedDict
+from collections import defaultdict, ChainMap, OrderedDict
 from enum import auto, IntEnum
 from json.encoder import c_make_encoder
 from opcode import opmap, opname
@@ -688,7 +689,11 @@ class _SafeChecker:
         self.add_hook(types.MethodDescriptorType, self._hook_descriptor)
         self.add_hook(functools.partial, self._hook_partial)
         self.add_hook(lazy, self._hook_lazy)
+        self.add_hook(type(iter([])), self._hook_simple_iterator)
+        self.add_hook(type(iter(())), self._hook_simple_iterator)
         self.add_hook(type(reversed([])), self._hook_simple_iterator)
+        self.add_hook(type(iter(range(0))), self._hook_simple_iterator)
+        self.add_hook(types.GeneratorType, None)
         d = {}
         self.add_hook(type(d.items()), list)
         self.add_hook(type(d.keys()), list)
@@ -697,7 +702,6 @@ class _SafeChecker:
         self.add_hook(type(d.items()), list)
         self.add_hook(type(d.keys()), list)
         self.add_hook(type(d.values()), list)
-        self.add_hook(types.GeneratorType, None)  # TODO: Make the hook (to listen for the yield event)
 
     def add_hook(self, type_: type, hook: typing.Callable | None = None) -> None:
         self.__hooks[type_] = hook
@@ -771,7 +775,9 @@ class _SafeChecker:
         return hook(obj)
 
     def _hook_simple_iterator(self, obj):
-        return gc.get_referents(obj)[-1]
+        referents = gc.get_referents(obj)
+        if referents:
+            return gc.get_referents(obj)[-1]
 
     def _hook_module(self, obj):
         safe_whitelist.check_module(obj)
@@ -942,16 +948,20 @@ safe_checker = _SafeChecker()
 safe_whitelist = _SafeWhitelist()
 
 
+def handle_unsafe_error(error):
+    _logger_runtime.warning(error)
+    if unsafe_policy() is UnsafePolicy.RAISE:
+        raise error
+    if unsafe_policy() is UnsafePolicy.TERMINATE:
+        os._exit(1)
+
+
 def safe_call(callee, /, *args, **kwargs):
     """ Ensure objects used for the call are safe """
     try:
         safe_checker.check((callee, args, kwargs))
     except UnsafeError as e:
-        _logger_runtime.warning(e)
-        if unsafe_policy() is UnsafePolicy.RAISE:
-            raise
-        if unsafe_policy() is UnsafePolicy.TERMINATE:
-            os._exit(1)
+        handle_unsafe_error(e)
     return callee(*args, **kwargs)
 
 
@@ -971,12 +981,24 @@ def monitoring_call(code, instruction_offset, callee, arg0):
         raise UnsafeContextError(f'{call_id} is overridden')
 
 
+def monitoring_yield(code, instruction_offset, retval):
+    """ Ensure mutating context of generator is safe """
+    frame = sys._getframe(1)
+    context = ChainMap(frame.f_globals, frame.f_builtins)
+    objs = list(frame.f_locals.values()) + [context[name] for name in code.co_names if name in context]
+    try:
+        safe_checker.check(objs)
+    except UnsafeObjectError as e:
+        handle_unsafe_error(e)
+
+
 _BUILTINS[safe_transformer.CALL_ID] = safe_call
 
 EVENTS = sys.monitoring.events
 TOOL_ID = 4  # Not prevent other tools from using "official IDs"
 sys.monitoring.use_tool_id(TOOL_ID, 'ODOO_UNSAFE_POLICY_TOOL')
 sys.monitoring.register_callback(TOOL_ID, EVENTS.CALL, monitoring_call)
+sys.monitoring.register_callback(TOOL_ID, EVENTS.PY_YIELD, monitoring_yield)
 
 
 def add_monitoring(code):
@@ -984,6 +1006,8 @@ def add_monitoring(code):
     while codes:
         code = codes.pop()
         sys.monitoring.set_local_events(TOOL_ID, code, EVENTS.CALL)
+        if code.co_flags & inspect.CO_GENERATOR:
+            sys.monitoring.set_local_events(TOOL_ID, code, EVENTS.PY_YIELD)
         codes.extend(const for const in code.co_consts if isinstance(const, types.CodeType))
 
 
