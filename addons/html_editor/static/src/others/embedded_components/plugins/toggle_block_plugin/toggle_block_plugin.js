@@ -322,8 +322,8 @@ export class ToggleBlockPlugin extends Plugin {
         }
         let nextEl;
         if (content.parentElement.matches(".d-none")) {
-            nextEl = toggle.nextSibling;
-            if (nextEl.matches?.(toggleSelector)) {
+            nextEl = toggle.nextElementSibling;
+            if (nextEl?.matches(toggleSelector)) {
                 this.explodeToggle(nextEl);
                 nextEl = toggle.nextSibling;
             }
