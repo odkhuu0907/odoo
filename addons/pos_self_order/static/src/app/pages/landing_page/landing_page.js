@@ -80,6 +80,10 @@ export class LandingPage extends Component {
             return;
         }
 
+        if (this.router.getOrderUuid()) {
+            return false;
+        }
+
         return (
             this.draftOrder.length > 0 && this.selfOrder.config.self_ordering_pay_after === "each"
         );
@@ -102,12 +106,6 @@ export class LandingPage extends Component {
     }
 
     start() {
-        if (
-            this.draftOrder.length > 0 &&
-            this.selfOrder.config.self_ordering_pay_after === "each"
-        ) {
-            return;
-        }
         if (this.selfOrder.hasPresets() && !this.selfOrder.currentOrder.preset_id) {
             this.router.navigate("location");
         } else {
