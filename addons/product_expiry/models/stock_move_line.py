@@ -55,6 +55,17 @@ class StockMoveLine(models.Model):
                 else:
                     move_line.removal_date = False
 
+    @api.onchange('quant_id')
+    def _onchange_quant_id(self):
+        if self.quant_id:
+            self.expiration_date = self.quant_id.lot_id.expiration_date
+            self.removal_date = self.quant_id.lot_id.removal_date
+
+    @api.onchange('expiration_date')
+    def _onchange_expiration_date(self):
+        if self.expiration_date and self.product_id.use_expiration_date:
+            self.removal_date = self.expiration_date - datetime.timedelta(days=self.product_id.removal_time)
+
     def _prepare_new_lot_vals(self):
         vals = super()._prepare_new_lot_vals()
         if self.expiration_date:
