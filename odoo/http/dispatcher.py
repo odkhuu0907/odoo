@@ -148,8 +148,8 @@ class Dispatcher(ABC):
         Manipulate the HTTP response to inject various headers, also
         save the session when it is dirty.
         """
-        self.request._save_session()
-        self.request._inject_future_response(response)
+        save_session(self.request)
+        response.headers.extend(self.request.future_response.headers)
         root.set_csp(response)
 
     @abstractmethod
@@ -413,5 +413,6 @@ from .session import (
     SessionExpiredException,
     get_session_max_inactivity,
     logout,
+    save_session,
     session_store,
 )
