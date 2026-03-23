@@ -18,7 +18,15 @@ export class CarouselSlider extends Interaction {
         },
         ".carousel-item": {
             "t-att-style": () => ({
-                "min-height": this.maxHeight ? `${this.maxHeight}px` : "",
+                // Check whether the carousel section uses full-screen CSS
+                // height. When this class is present, do not set an inline
+                // min-height, as the height is already handled by the
+                // `o_full_screen_height` class.
+                "min-height": this.el.closest("section")?.classList.contains("o_full_screen_height")
+                    ? ""
+                    : this.maxHeight
+                    ? `${this.maxHeight}px`
+                    : "",
             }),
         },
         ".slide-link": { "t-att-class": () => ({ "d-none": !this.showClickableSlideLinks }) },

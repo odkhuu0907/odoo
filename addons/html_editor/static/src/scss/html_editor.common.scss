@@ -722,14 +722,24 @@ pre {
     background-image: none !important;
 }
 
-.o_full_screen_height {
+// The layout for full-screen and half-screen height snippets is based on
+// flexbox, allowing content to be easily centered vertically while taking up
+// the full available height. The min-height is set to either 100vh or 55vh,
+// depending on the snippet. To avoid code duplication, both classes extend a
+// common placeholder that defines the flexbox rules, differing only in their
+// min-height values.
+%o-screen-height-layout {
     display: flex;
     flex-direction: column;
     justify-content: space-around;
+}
+
+.o_full_screen_height {
+    @extend %o-screen-height-layout;
     min-height: 100vh !important;
 }
 .o_half_screen_height {
-    @extend .o_full_screen_height;
+    @extend %o-screen-height-layout;
     min-height: 55vh !important;
 }
 
