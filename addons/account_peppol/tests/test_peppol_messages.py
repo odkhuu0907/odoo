@@ -1,7 +1,7 @@
 from lxml import etree
 from unittest.mock import patch
 
-from odoo import Command
+from odoo import api, Command
 from odoo.tests.common import freeze_time, tagged
 
 from odoo.addons.account.tests.test_account_move_send import TestAccountMoveSendCommon
@@ -851,3 +851,69 @@ class TestPeppolMessage(TestAccountMoveSendCommon, MailCommon):
             embedded_pdfs and embedded_pdfs[0].text,
             "Peppol XML must embed the already-generated PDF"
         )
+
+    def test_peppol_cron_no_duplicate_send_after_commit(self):
+        self.valid_partner.invoice_edi_format = 'ubl_bis3'
+
+        move_1 = self.create_move(self.valid_partner)
+        move_2 = self.create_move(self.valid_partner)
+        moves = move_1 + move_2
+        moves.action_post()
+
+        with mock_lookup_success('0208:2718281828'):
+            wizard = self.create_send_and_print(moves, default=True)
+        wizard.action_send_and_print()
+
+        original_call_web_service = type(self.env['account.move.send'])._call_web_service_after_invoice_pdf_render
+        cron_reentrant_done = False
+
+        def patched_call_web_service(self_model, invoices_data):
+            """Wraps the original method. After it executes (including the
+            commit that releases locks), we open a separate DB cursor to
+            simulate a concurrent cron transaction."""
+            nonlocal cron_reentrant_done
+            original_call_web_service(self_model, invoices_data)
+
+            if not cron_reentrant_done:
+                cron_reentrant_done = True
+
+                with self.registry.cursor() as new_cr:
+                    new_env = api.Environment(new_cr, self_model.env.uid, {})
+                    new_env.ref('account.ir_cron_account_move_send').method_direct_trigger()
+
+        send_call_count = 0
+        original_call_peppol_proxy = type(self.env['account_edi_proxy_client.user'])._call_peppol_proxy
+
+        def counting_call_peppol_proxy(self_user, endpoint, params=None):
+            nonlocal send_call_count
+            if '/send_document' in endpoint:
+                send_call_count += 1
+            return original_call_peppol_proxy(self_user, endpoint, params=params)
+
+        with (
+            self.enter_registry_test_mode(),
+            mock_send_document(),
+            patch.object(
+                type(self.env['account.move.send']),
+                '_call_web_service_after_invoice_pdf_render',
+                patched_call_web_service,
+            ),
+            patch.object(
+                type(self.env['account_edi_proxy_client.user']),
+                '_call_peppol_proxy',
+                counting_call_peppol_proxy,
+            ),
+            patch.object(
+                type(self.env['account.move.send']),
+                '_can_commit',
+                return_value=True,
+            ),
+        ):
+            self.env.ref('account.ir_cron_account_move_send').method_direct_trigger()
+
+        # THE BUG: Because sending_data is still set when the commit releases
+        # locks, the second cron invocation (in a separate transaction) finds
+        # the same moves and processes them again, resulting in send_document
+        # being called twice instead of once.
+        # A correct implementation should only send the document once.
+        self.assertEqual(send_call_count, 1)
