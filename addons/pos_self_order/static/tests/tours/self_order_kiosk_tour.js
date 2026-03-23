@@ -18,6 +18,7 @@ registry.category("web_tour.tours").add("self_kiosk_each_table_takeaway_in", {
         CartPage.checkProduct("Coca-Cola", "2.53", "1"),
         Utils.clickBtn("Order"),
         Numpad.click("3"),
+        Numpad.click("2"),
         Utils.clickBtn("Order"),
         ConfirmationPage.orderNumberShown(),
         ConfirmationPage.orderNumberIs("K", "3"),
