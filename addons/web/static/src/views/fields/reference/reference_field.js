@@ -47,7 +47,9 @@ export class ReferenceField extends Component {
         this.state = useState({
             formattedCharValue: undefined, // Value extracted from reference char field
             modelName: undefined, // Name get of the value of the model field
-            currentRelation: undefined,
+            currentRelation: this._isCharField(this.props)
+                ? undefined
+                : this.props.record.data[this.props.name].resModel, // Initialize value from the value of the field
         });
         if (this._isCharField(this.props)) {
             /** Fetch the display name of the record referenced by the field */
