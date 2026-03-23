@@ -34,4 +34,12 @@
             }
         }
     }
+    @include media-breakpoint-down(md) {
+        .s_ecomm_categories_showcase > div {
+            overflow: auto !important;
+        }
+        .s_ecomm_categories_showcase_wrapper {
+            width: 250% !important;
+        }
+    }
 }

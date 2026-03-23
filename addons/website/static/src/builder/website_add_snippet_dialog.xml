@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<templates xml:space="preserve">
+
+<t t-name="website.AddSnippetDialog" t-inherit="html_builder.AddSnippetDialog" t-inherit-mode="primary">
+    <xpath expr="//Dialog" position="inside">
+        <t t-set-slot="header">
+            <h4 class="modal-title">Insert a block</h4>
+            <div class="ms-auto d-flex align-items-center">
+                <button class="btn btn-success-color-active border-0"
+                        t-on-click=" toggleMobilePreviewSnippet"
+                        t-att-class="{ active: state.isMobilePreviewSnippet }"
+                        title="Mobile Preview"
+                        aria-label="Mobile Preview">
+                    <i class="fa fa-mobile" style="margin-top: 2px; font-size: 25px"/>
+                </button>
+                <button class="btn btn-close" t-on-click="props.close" aria-label="Close"/>
+            </div>
+        </t>
+    </xpath>
+</t>
+
+</templates>

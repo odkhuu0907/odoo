@@ -61,6 +61,10 @@
                 &.s_popup {
                     min-height: 660px;
 
+                    @include media-breakpoint-down(md) {
+                        min-height: 772px;
+                    }
+
                     > .modal {
                         --black-50: rgba(0, 0, 0, 0.25) !important;
                         display: block;

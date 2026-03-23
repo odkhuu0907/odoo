@@ -1,6 +1,10 @@
 .o_add_snippet_dialog {
     max-height: $modal-lg !important;
 
+    .btn-success-color-active {
+        --btn-active-color: #1dc959;
+    }
+
     .modal-body {
         display: flex;
         padding: 0;
@@ -46,6 +50,31 @@
     visibility: hidden;
     animation: showLoader 0s 1s forwards;
 }
+
+.o_is_mobile_preview_iframe {
+    width: 50%;
+    height: 50%;
+    transform: scale(2);
+    transform-origin: top left;
+}
+
+.o_is_mobile_preview_html {
+    >body {
+        width: 100% !important;
+        height: 100% !important;
+        scrollbar-width: thin;
+    }
+    .o_snippets_preview_row>div {
+        width: 33.33% !important;
+    }
+    .o_snippets_preview_row .o_snippet_preview_wrap[data-label]:not([data-label=""])::before {
+        transform: scale(1.5) !important;
+    }
+    .o_snippets_preview_row .o_snippet_preview_wrap.o_snippet_preview_install>.o_snippet_preview_install_btn {
+        transform: scale(1.3) !important;
+    }
+}
+
 @keyframes showLoader {
     to {
         visibility: visible;

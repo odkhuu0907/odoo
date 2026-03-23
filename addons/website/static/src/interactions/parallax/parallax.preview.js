@@ -89,6 +89,13 @@ const ParallaxPreview = (I) =>
          * scroll position.
          */
         updateParallaxPosition = () => {
+            if (
+                this.el.ownerDocument.documentElement.classList.contains("o_is_mobile_preview_html")
+            ) {
+                this.backgroundEl.style.setProperty("transform", "none", "important");
+                this.backgroundEl.style.setProperty("inset", "0", "important");
+                return;
+            }
             const clamp = (value) => Math.min(1, Math.max(0, value));
             const rect = this.el.getBoundingClientRect();
             // Do not use `body.clientHeight` here. Inside a scaled iframe,

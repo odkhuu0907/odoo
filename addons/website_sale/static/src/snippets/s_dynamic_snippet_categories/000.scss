@@ -2,6 +2,12 @@
     .o_category_container {
         grid-template-columns: repeat(var(--DynamicCategory-columns), 1fr);
     }
+    @include media-breakpoint-down(md) {
+        .o_category_container {
+            grid-template-columns: 1fr;
+            grid-auto-rows: minmax(40vh, auto) !important;
+        }
+    }
 
     &:not([data-columns="2"]) .o_category_container {
         @include media-breakpoint-between(md,lg) {
