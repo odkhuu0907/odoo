@@ -9,6 +9,15 @@
             margin-bottom: 0 !important;
         }
     }
+
+    .o_calendar_linked_record .o_row {
+        select.o_input, .o_many2one {
+            flex: 1;
+        }
+        select.o_input {
+            padding-right: 1rem;
+        }
+    }
 }
 
 /*                 Quick-Edit Form View
