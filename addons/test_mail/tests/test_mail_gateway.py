@@ -2010,6 +2010,28 @@ class TestMailgateway(MailGatewayCommon):
         self.assertEqual(record.message_ids.subject, message.message_id)
         self.assertFalse(record.message_ids.parent_id)
 
+    @mute_logger('odoo.addons.mail.models.mail_thread')
+    def test_messages_without_dates(self):
+        """ Test that parent sorting doesn't crash when date and create_date are both null"""
+
+        msg_with_date = self._create_gateway_message(self.test_record, 'msg_with_date')
+        msg_without_date = self._create_gateway_message(self.test_record, 'msg_without_date')
+
+        self.env.cr.execute("""
+            UPDATE mail_message 
+            SET date = NULL, create_date = NULL
+            WHERE id = %s
+        """, (msg_without_date.id,))
+
+        self.env.invalidate_all()
+
+        result_parent_id = self.test_record._message_compute_parent_id(parent_id=False)
+
+        self.assertEqual(
+            result_parent_id,
+            msg_with_date.id,
+            "Should fallback to the message with date",
+        )
 
 @tagged('mail_gateway', 'mail_loop')
 class TestMailGatewayLoops(MailGatewayCommon):
