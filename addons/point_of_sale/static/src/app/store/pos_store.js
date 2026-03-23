@@ -645,6 +645,21 @@ export class PosStore extends Reactive {
             return order;
         }
     }
+
+    /**
+     * Some locally stored orders may have already been processed by another trusted POS.
+     * Keep orders without a server_id and orders whose server_id is still in draft on the server
+     */
+    async _getValidDraftOrders(dirtyJsonOrders) {
+        const ids = dirtyJsonOrders.map((json) => json.server_id).filter((id) => id != null);
+        const validIds = ids.length
+            ? await this.orm.call("pos.order", "get_draft_orders", [ids])
+            : [];
+        return dirtyJsonOrders.filter(
+            (json) => !json.server_id || validIds.includes(json.server_id)
+        );
+    }
+
     /**
      * Load the locally saved unpaid orders for this PoS Config.
      *
@@ -657,6 +672,7 @@ export class PosStore extends Reactive {
         var jsons = this.db.get_unpaid_orders();
         await this._loadMissingProducts(jsons);
         await this._loadMissingPartners(jsons);
+        jsons = await this._getValidDraftOrders(jsons);
         var orders = [];
 
         for (const json of jsons) {
