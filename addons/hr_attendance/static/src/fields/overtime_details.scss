@@ -1,0 +1,38 @@
+.popover.overtime-popover {
+    min-width: 520px;
+    max-width: 720px;
+    padding: 0 !important;
+}
+.popover.overtime-popover .popover-header {
+    padding: 10px 14px;
+}
+.popover.overtime-popover .popover-body {
+    padding: 10px 14px;
+}
+.popover.overtime-popover table {
+    margin-bottom: 0;
+}
+.popover.overtime-popover table thead th {
+    padding: 6px 8px;
+    font-size: 12px;
+}
+.popover.overtime-popover table tbody td {
+    padding: 6px 8px;
+    vertical-align: middle;
+}
+.numeric_column_width {
+    max-width: 110px;
+}
+.numeric_column_width .rate_field {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.numeric_column_width input {
+    width: 70px;
+    text-align: right;
+}
+.numeric_column_width span {
+    white-space: nowrap;
+    font-size: 12px;
+}

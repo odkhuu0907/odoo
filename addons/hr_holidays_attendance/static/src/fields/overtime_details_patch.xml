@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-inherit="hr_attendance.OvertimeDetailsPopup"
+       t-inherit-mode="extension">
+        <xpath expr="//thead/tr/th[last()]"
+               position="before">
+            <th>Compensable as Time Off</th>
+        </xpath>
+        <xpath expr="//tbody/tr/Record/td[last()]"
+               position="before">
+
+            <td class="text-center">
+                <Field name="'compensable_as_leave'"
+                       record="data.record"/>
+            </td>
+
+        </xpath>
+    </t>
+</templates>
