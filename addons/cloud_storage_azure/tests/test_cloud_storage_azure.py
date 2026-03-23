@@ -247,7 +247,7 @@ class TestCloudStorageAzure(TestCloudStorageAzureCommon, MockEmail):
 
         for body, attachment in zip([m["body"] for m in self._mails], self._new_mails.attachment_ids):
             large_attachment_link = str(self.env["ir.qweb"]._render("mail.mail_attachment_links", {"attachments": attachment}))
-            self.assertEqual(body.count(large_attachment_link), 1,
+            self.assertEqual(body.replace('\n', '').count(large_attachment_link.replace('\n', '')), 1,
                     "Sending mail with cloud_storage attachment should rendered it as a link in the outgoing email.",
             )
 
@@ -284,7 +284,7 @@ class TestCloudStorageAzure(TestCloudStorageAzureCommon, MockEmail):
 
         for body, attachment in zip([m["body"] for m in self._mails], self._new_mails.attachment_ids):
             large_attachment_link = str(self.env["ir.qweb"]._render("mail.mail_attachment_links", {"attachments": cloud_attachment}))
-            self.assertEqual(body.count(large_attachment_link), 1,
+            self.assertEqual(body.replace('\n', '').count(large_attachment_link.replace('\n', '')), 1,
                     "Sending mail with cloud_storage attachment should rendered it as a link in the outgoing email.",
             )
 
@@ -325,7 +325,8 @@ class TestCloudStorageAzure(TestCloudStorageAzureCommon, MockEmail):
             cloud_attachment_present = body.count(cloud_attachment.access_token) == body.count(cloud_attachment.name) == 1
             cloud_attachment2_present = body.count(cloud_attachment2.access_token) == body.count(cloud_attachment2.name) == 1
             large_attachment_link = str(self.env["ir.qweb"]._render("mail.mail_attachment_links", {"attachments": large_attachment}))
-            self.assertTrue(body.count(large_attachment_link) == 1 and cloud_attachment_present and cloud_attachment2_present,
+            self.assertTrue(body.replace('\n', '').count(large_attachment_link.replace('\n', '')) == 1
+                            and cloud_attachment_present and cloud_attachment2_present,
                 "Two cloud and one large attachments should be converted and sent as links in the outgoing email.",
             )
 

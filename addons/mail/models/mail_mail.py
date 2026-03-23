@@ -5,6 +5,7 @@ import ast
 import datetime
 import json
 import logging
+import markupsafe
 import psycopg2
 import pytz
 import re
@@ -488,7 +489,7 @@ class MailMail(models.Model):
         if url_attachments:
             url_attachments.sudo().generate_access_token()
             attachments_links = self.env['ir.qweb']._render('mail.mail_attachment_links', {'attachments': url_attachments})
-            body = tools.mail.append_content_to_html(body, attachments_links, plaintext=False)
+            body = str(tools.mail.prepend_html_content(markupsafe.Markup(body), attachments_links))
             attachments -= url_attachments
 
         # Turn remaining attachments into links if they are too heavy and
@@ -505,7 +506,7 @@ class MailMail(models.Model):
                 record_owned_attachments.sudo().generate_access_token()
                 attachments_links = self.env['ir.qweb']._render('mail.mail_attachment_links',
                                                                 {'attachments': record_owned_attachments})
-                body = tools.mail.append_content_to_html(body, attachments_links, plaintext=False)
+                body = str(tools.mail.prepend_html_content(markupsafe.Markup(body), attachments_links))
                 attachments -= record_owned_attachments
         # Prepare the remaining attachment (those not embedded as link)
         # load attachment binary data with a separate read(), as prefetching all

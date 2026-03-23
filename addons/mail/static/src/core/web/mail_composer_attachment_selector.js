@@ -4,7 +4,8 @@ import { standardFieldProps } from "@web/views/fields/standard_field_props";
 import { useService } from "@web/core/utils/hooks";
 import { useX2ManyCrud } from "@web/views/fields/relational_utils";
 
-import { Component } from "@odoo/owl";
+import { Component, onMounted } from "@odoo/owl";
+import { _t } from "@web/core/l10n/translation";
 import { FileUploader } from "@web/views/fields/file_handler";
 
 export class MailComposerAttachmentSelector extends Component {
@@ -18,6 +19,11 @@ export class MailComposerAttachmentSelector extends Component {
         this.operations = useX2ManyCrud(() => {
             return this.props.record.data["attachment_ids"];
         }, true);
+        // Turn attachments into links if needed when opening the composer.
+        onMounted(() => {
+            // The delay is required for the html-editor to be ready to receive the event that does the work.
+            setTimeout(this.inlineAttachmentIfNeeded.bind(this), 1000);
+        });
     }
 
     /** @param {Object} data */
@@ -41,10 +47,41 @@ export class MailComposerAttachmentSelector extends Component {
             await this.operations.saveRecord([attachment.id]);
         }
     }
+
+    /**
+     * Turn attachments into link if the mail exceeds the configured maximum size (if provided).
+     *
+     * Note that this method emits the ADD_INLINE_ATTACHMENTS events to turn the attachments into links.
+     */
+    inlineAttachmentIfNeeded() {
+        const maxEmailSize = 10;
+        const totalSize = this.props.record.data.attachment_ids.records
+            .map((a) => a.data.file_size)
+            .reduce((acc, current) => acc + current, 0);
+        // The server estimate not only the attachment size but also the content, see mail_mail._estimate_email_size
+        const emailOverhead = 100 * 1024;
+        if (totalSize + emailOverhead > maxEmailSize * 1024 * 1024) {
+            this.env.fullComposerBus.trigger("ADD_INLINE_ATTACHMENTS", {
+                attachments: this.props.record.data.attachment_ids.records,
+                message: _t(
+                    "Your attachments exceed %(maxSizeInMB)sMB and will be sent as secure links to ensure they reach your recipients",
+                    {
+                        maxSizeInMB: Math.round(maxEmailSize),
+                    }
+                ),
+            });
+        }
+    }
 }
 
 export const mailComposerAttachmentSelector = {
     component: MailComposerAttachmentSelector,
+    relatedFields: () => {
+        return [
+            { name: "file_size", type: "integer", readOnly: true },
+            { name: "id", type: "integer", readonly: true },
+        ];
+    },
 };
 
 registry
