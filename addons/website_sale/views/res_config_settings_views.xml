@@ -47,7 +47,7 @@
                     <button
                         string="Find a Delivery Provider"
                         type="object"
-                        name="action_view_delivery_provider_modules"
+                        name="action_install_more_provider"
                         class="btn btn-link"
                         icon="oi-arrow-right"
                     />
