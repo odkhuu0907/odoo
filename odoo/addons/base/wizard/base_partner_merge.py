@@ -345,6 +345,27 @@ class BasePartnerMergeAutomaticWizard(models.TransientModel):
         """
         _logger.debug('_update_values for dst_partner: %s for src_partners: %r', dst_partner.id, src_partners.ids)
 
+        merge_data = self._merge_data(src_partners, dst_partner)
+        values = merge_data["values"]
+        values_by_company = merge_data["values_by_company"]
+        parent_id = merge_data["parent_id"]
+
+        dst_partner.write(values)
+        for company, vals in values_by_company.items():
+            dst_partner.with_company(company).sudo().write(vals)
+        # try to update the parent_id
+        if parent_id and parent_id != dst_partner.id:
+            try:
+                dst_partner.write({'parent_id': parent_id})
+            except ValidationError:
+                _logger.info('Skip recursive partner hierarchies for parent_id %s of partner: %s', parent_id, dst_partner.id)
+
+    @api.model
+    def _merge_data(self, src_partners, dst_partner):
+        """Get values for the dst_partner using values from the src_partners.
+            :param src_partners : recordset of source res.partner
+            :param dst_partner : record of destination res.partner
+        """
         model_fields = dst_partner.fields_get().keys()
         summable_fields = self._get_summable_fields()
 
@@ -380,15 +401,11 @@ class BasePartnerMergeAutomaticWizard(models.TransientModel):
         # remove fields that can not be updated (id and parent_id)
         values.pop('id', None)
         parent_id = values.pop('parent_id', None)
-        dst_partner.write(values)
-        for company, vals in values_by_company.items():
-            dst_partner.with_company(company).sudo().write(vals)
-        # try to update the parent_id
-        if parent_id and parent_id != dst_partner.id:
-            try:
-                dst_partner.write({'parent_id': parent_id})
-            except ValidationError:
-                _logger.info('Skip recursive partner hierarchies for parent_id %s of partner: %s', parent_id, dst_partner.id)
+        return {
+            "values": values,
+            "values_by_company": values_by_company,
+            "parent_id": parent_id,
+        }
 
     @api.model
     def _merge_bank_accounts(self, src_partners, dst_partner):
