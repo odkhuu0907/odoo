@@ -26,6 +26,8 @@
                             <field name="name"/>
                         </h1>
                     </div>
+                    <label for="tax_source_type" string="Tax Source Type" class="mx-2"/>
+                    <field name="tax_source_type"/>
                     <group class="w-50" string="Threshold limits">
                         <field name="consider_amount"/>
                         <label for="is_per_transaction_limit"/>
