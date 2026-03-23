@@ -658,8 +658,6 @@ class AccountEdiCommon(models.AbstractModel):
         lines_values = []
         for line_tree in tree.iterfind(xpath):
             line_values = self.with_company(invoice.company_id)._retrieve_invoice_line_vals(line_tree, invoice.move_type, qty_factor)
-            if line_values is None:
-                continue
 
             line_values['tax_ids'], tax_logs = self._retrieve_taxes(
                 invoice, line_values, invoice.journal_id.type,
@@ -667,8 +665,12 @@ class AccountEdiCommon(models.AbstractModel):
             logs += tax_logs
             if not line_values['product_uom_id']:
                 line_values.pop('product_uom_id')  # if no uom, pop it so it's inferred from the product_id
+            lines_charges = self._retrieve_line_charges(invoice, line_values, line_values['tax_ids'])
+
+            if not line_values.get('price_subtotal') and not lines_charges:
+                continue
             lines_values.append(line_values)
-            lines_values += self._retrieve_line_charges(invoice, line_values, line_values['tax_ids'])
+            lines_values += lines_charges
         return lines_values, logs
 
     def _retrieve_invoice_line_vals(self, tree, document_type=False, qty_factor=1):
@@ -688,8 +690,6 @@ class AccountEdiCommon(models.AbstractModel):
             }
 
         line_vals = self._retrieve_line_vals(tree, document_type, qty_factor)
-        if not line_vals.get('price_subtotal'):
-            return None
 
         return {
             **line_vals,
@@ -712,23 +712,20 @@ class AccountEdiCommon(models.AbstractModel):
 
     @api.model
     def _retrieve_charge_allowance_vals(self, tree, xpath_dict, quantity):
-        charges = []
-        discount_amount = 0
+        charge_allowance = []
+        _discount_amount = 0
         for allowance_charge_node in tree.iterfind(xpath_dict['allowance_charge']):
             charge_indicator = allowance_charge_node.findtext(xpath_dict['allowance_charge_indicator']) or 'false'
             amount = float(allowance_charge_node.findtext(xpath_dict['allowance_charge_amount'], default='0'))
             reason_code = allowance_charge_node.findtext(xpath_dict['allowance_charge_reason_code'], default='')
             reason = allowance_charge_node.findtext(xpath_dict['allowance_charge_reason'], default='')
-            if charge_indicator.lower() == 'true':
-                charges.append({
-                    'amount': amount,
-                    'line_quantity': quantity,
-                    'reason': reason,
-                    'reason_code': reason_code,
-                })
-            else:
-                discount_amount += amount
-        return discount_amount, charges
+            charge_allowance.append({
+                'amount': amount if charge_indicator.lower() == 'true' else -amount,
+                'line_quantity': quantity,
+                'reason': reason,
+                'reason_code': reason_code,
+            })
+        return _discount_amount, charge_allowance  # TODO deprecated _discount_amount
 
     def _retrieve_line_vals(self, tree, document_type=False, qty_factor=1):
         """
@@ -832,19 +829,13 @@ class AccountEdiCommon(models.AbstractModel):
         else:
             price_unit = 0
 
-        # discount
-        discount = 0
-        currency = self.env.company.currency_id
-        if not float_is_zero(delivered_qty * price_unit, currency.decimal_places) and price_subtotal is not None:
-            inferred_discount = 100 * (1 - (price_subtotal - charge_amount) / currency.round(delivered_qty * price_unit))
-            discount = inferred_discount if not float_is_zero(inferred_discount, currency.decimal_places) else 0.0
-
         # Sometimes, the xml received is very bad; e.g.:
         #   * unit price = 0, qty = 0, but price_subtotal = -200
         #   * unit price = 0, qty = 1, but price_subtotal = -200
         #   * unit price = 1, qty = 0, but price_subtotal = -200
         # for instance, when filling a down payment as an document line. The equation in the docstring is not
         # respected, and the result will not be correct, so we just follow the simple rule below:
+        currency = self.env.company.currency_id
         if (
             net_price_unit is not None
             and price_subtotal is not None
@@ -865,7 +856,7 @@ class AccountEdiCommon(models.AbstractModel):
             'product_uom_id': product_uom.id,
             'price_unit': price_unit,
             'quantity': quantity,
-            'discount': discount,
+            'discount': 0,  # keep for stable reasons, discounts are in charges
             'tax_nodes': self._get_tax_nodes(tree),  # see `_retrieve_taxes`
             'charges': charges,  # see `_retrieve_line_charges`
             'price_subtotal': price_subtotal,
@@ -950,11 +941,12 @@ class AccountEdiCommon(models.AbstractModel):
         """
         Handle the charges on the document line at import.
 
-        For each charge on the line, it creates a new aml.
+        Each charge on the line, is applied to the line.
         Special case: if the ReasonCode == 'AEO', there is a high chance the xml was produced by Odoo and the
         corresponding line had a fixed tax, so it first tries to find a matching fixed tax to apply to the current aml.
         """
         charges_vals = []
+        discount_amount = line_values['discount'] * line_values['price_unit'] * line_values['quantity']
         for charge in line_values.pop('charges'):
             if not charge['line_quantity']:
                 continue
@@ -969,11 +961,18 @@ class AccountEdiCommon(models.AbstractModel):
                         line_values['price_unit'] += tax.amount
                     continue
 
-            price_subtotal_before = line_values['price_unit'] * charge['line_quantity'] * (1.0 - line_values['discount'] / 100.0)
-            price_subtotal_after = price_subtotal_before + charge['amount']
-            line_values['price_unit'] += charge['amount'] / charge['line_quantity']
-            new_price_subtotal_before_discount = line_values['price_unit'] * charge['line_quantity']
-            line_values['discount'] = (1 - (price_subtotal_after / new_price_subtotal_before_discount)) * 100.0
+            if charge['amount'] > 0:
+                line_values['price_unit'] += charge['amount'] / charge['line_quantity']
+            else:
+                discount_amount -= charge['amount']
+        new_price_subtotal_before_discount = line_values['price_unit'] * line_values['quantity']
+        if not float_is_zero(new_price_subtotal_before_discount, self.env.company.currency_id.decimal_places):
+            line_values['discount'] = (discount_amount / new_price_subtotal_before_discount) * 100.0
+        line_values['price_subtotal'] = float_round(
+            new_price_subtotal_before_discount - discount_amount,
+            self.env.company.currency_id.decimal_places
+        )
+
         return record._get_line_vals_list(charges_vals)
 
     def _get_document_allowance_charge_xpaths(self):
