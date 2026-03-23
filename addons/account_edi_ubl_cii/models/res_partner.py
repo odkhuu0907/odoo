@@ -192,6 +192,8 @@ class ResPartner(models.Model):
 
     def _get_suggested_ubl_cii_edi_format(self):
         self.ensure_one()
+        if self.invoice_edi_format in self._get_ubl_cii_formats():
+            return self.invoice_edi_format
         format_mapping = self._get_ubl_cii_formats_by_country()
         country_code = self.commercial_partner_id._deduce_country_code()
         if country_code in format_mapping:
