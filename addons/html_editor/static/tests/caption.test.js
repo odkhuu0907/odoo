@@ -1398,3 +1398,51 @@ test("removing an image caption inside list item should wrap image in a base con
         ),
     });
 });
+
+test("should add a caption to an image with display:block", async () => {
+    const captionId = 1;
+    await testEditor({
+        config: configWithEmbeddedCaption,
+        contentBefore: `<img class="img-fluid test-image" style="display:block" src="${base64Img}">`,
+        stepFunction: async (editor) => {
+            await toggleCaption();
+            await waitFor("figcaption > input");
+            const selection = editor.document.getSelection();
+            selection.removeAllRanges();
+            cleanHints(editor);
+        },
+        contentAfterEdit: unformat(
+            `<p><br></p>
+            <figure contenteditable="false">
+                <img class="img-fluid test-image o_editable_media" style="display:block" src="${base64Img}" data-caption-id="${captionId}" data-caption="">
+                <figcaption ${getFigcaptionAttributes(captionId, "", true)}>
+                    <input ${CAPTION_INPUT_ATTRIBUTES}>
+                </figcaption>
+            </figure>
+            <p><br></p>`
+        ),
+    });
+});
+
+test("should remove existing caption from image with display:block when caption button is clicked", async () => {
+    const caption = "Hello";
+    const { el } = await setupEditorWithEmbeddedCaption(
+        unformat(`
+            <p>a</p>
+            <figure contenteditable="false">
+                <img class="img-fluid test-image o_editable_media" style="display:block" src="${base64Img}">
+                <figcaption>${caption}</figcaption>
+            </figure>
+            <p>[]<br></p>
+        `)
+    );
+    await toggleCaption();
+    await animationFrame();
+    expect(getContent(el)).toBe(
+        unformat(`
+            <p>a</p>
+            <p>[<img class="img-fluid test-image" style="display:block" src="${base64Img}" data-caption="${caption}">]</p>
+            <p><br></p>
+        `)
+    );
+});
