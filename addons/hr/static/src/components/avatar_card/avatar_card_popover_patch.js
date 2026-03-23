@@ -1,6 +1,7 @@
 import { patch } from "@web/core/utils/patch";
 import { AvatarCardPopover } from "@mail/discuss/web/avatar_card/avatar_card_popover";
 import { useService } from "@web/core/utils/hooks";
+import { user } from "@web/core/user";
 
 export const patchAvatarCardPopover = {
     setup() {
@@ -15,7 +16,17 @@ export const patchAvatarCardPopover = {
         return this.employeeId?.work_phone || super.phone;
     },
     get employeeId() {
-        return this.partner?.employee_id;
+        const sortedEmployees = [...(this.partner?.employee_ids ?? [])].sort(
+            (e1, e2) =>
+                (e1.user_id?.id ?? Infinity) - (e2.user_id?.id ?? Infinity) ||
+                e2.active - e1.active ||
+                e2.id - e1.id
+        );
+        return (
+            sortedEmployees.find(
+                (employee) => employee.company_id?.id === user.activeCompany?.id
+            ) || sortedEmployees[0]
+        );
     },
     async getProfileAction() {
         if (!this.employeeId) {
