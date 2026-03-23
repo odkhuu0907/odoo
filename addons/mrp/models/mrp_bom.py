@@ -3,7 +3,7 @@
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError, ValidationError
 from odoo.fields import Command, Domain
-from odoo.tools import float_compare
+from odoo.tools import float_compare, float_round
 from odoo.tools.misc import clean_context, OrderedSet
 
 from collections import defaultdict
@@ -82,7 +82,10 @@ class MrpBom(models.Model):
     show_set_bom_button = fields.Boolean(compute="_compute_show_set_bom_button")
     batch_size = fields.Float('Batch Size Value', default=1.0, digits='Product Unit', help="All automatically generated manufacturing orders for this product will be of this size.")
     enable_batch_size = fields.Boolean('Batch Size', default=False)
-
+    currency_id = fields.Many2one('res.currency', compute='_compute_currency_id')
+    unit_cost = fields.Float(
+        'Unit Cost', help="Unit cost of the product based on its Bill of materials.",
+        digits='Product Price', readonly=True, company_dependent=True)
     note = fields.Html(string="Additional Notes", help="Add this note on the manufacturing order to share any additional information")
 
     _qty_positive = models.Constraint(
@@ -305,6 +308,46 @@ class MrpBom(models.Model):
         self.with_context(active_test=False).operation_ids.action_unarchive()
         return super().action_unarchive()
 
+    def action_update_product_cost_from_bom(self):
+        company = self.env.company
+        for bom in self:
+            product = bom.product_id or (
+                bom.product_tmpl_id.product_variant_id
+                if bom.product_tmpl_id.product_variant_count == 1
+                else False
+            )
+            if not product:
+                bom.unit_cost = 0
+            else:
+                bom.unit_cost = bom.with_company(bom.company_id or company)._compute_bom_cost(product, self)
+
+    def _compute_bom_cost(self, product, boms_to_recompute=False):
+        self.ensure_one()
+        boms_to_recompute = boms_to_recompute or []
+        total = 0
+
+        for operation in self.operation_ids:
+            if operation._skip_operation_line(product):
+                continue
+            total += operation.cost
+
+        for line in self.bom_line_ids:
+            if line._skip_bom_line(product):
+                continue
+
+            # Compute recursive if line has `child_bom_id`
+            if line.child_bom_id in boms_to_recompute:
+                child_total = line.child_bom_id._compute_bom_cost(line.product_id, boms_to_recompute)
+                total += line.product_id.uom_id._compute_price(child_total, line.uom_id) * line.product_qty
+            else:
+                total += line.product_id.uom_id._compute_price(line.product_id.standard_price, line.uom_id) * line.product_qty
+
+        byproduct_cost_share = sum(self.byproduct_ids.mapped('cost_share'))
+        if byproduct_cost_share:
+            total *= float_round(1 - byproduct_cost_share / 100, precision_rounding=0.0001)
+
+        return self.uom_id._compute_price(total / self.product_qty, self.product_tmpl_id.uom_id)
+
     @api.depends('code')
     def _compute_display_name(self):
         for bom in self:
@@ -317,6 +360,13 @@ class MrpBom(models.Model):
     def _compute_operation_count(self):
         for bom in self:
             bom.operation_count = len(bom.operation_ids)
+
+    @api.depends_context('company')
+    @api.depends('company_id')
+    def _compute_currency_id(self):
+        currency = self.env.company.currency_id
+        for bom in self:
+            bom.currency_id = bom.company_id.currency_id or currency
 
     def _compute_show_copy_operations_button(self):
         exist_operation = bool(self.env['mrp.routing.workcenter'].search_count([], limit=1))
