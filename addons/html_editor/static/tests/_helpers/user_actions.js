@@ -340,12 +340,34 @@ export async function keydownTab(editor) {
         key: "Tab",
     });
 }
+/**
+ * Use this function instead of `keydownTab` when there is an active selection,
+ * as an open toolbar will intercept the Tab key and move focus into it.
+ * This first dismisses the toolbar via Escape, then performs the Tab action.
+ *
+ * @param {Editor} editor
+ */
+export async function keydownTabAfterEscape(editor) {
+    await press("Escape");
+    await keydownTab(editor);
+}
 /** @param {Editor} editor */
 export async function keydownShiftTab(editor) {
     await manuallyDispatchProgrammaticEvent.as("keydownShiftTab")(editor.editable, "keydown", {
         key: "Tab",
         shiftKey: true,
     });
+}
+/**
+ * Use this function instead of `keydownShiftTab` when there is an active selection,
+ * as an open toolbar will intercept the Tab key and move focus into it.
+ * This first dismisses the toolbar via Escape, then performs the Shift+Tab action.
+ *
+ * @param {Editor} editor
+ */
+export async function keydownShiftTabAfterEscape(editor) {
+    await press("Escape");
+    await keydownShiftTab(editor);
 }
 /** @param {Editor} editor */
 export function resetSize(editor) {

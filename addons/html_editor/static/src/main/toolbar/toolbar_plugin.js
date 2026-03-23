@@ -163,8 +163,12 @@ export class ToolbarPlugin extends Plugin {
     resources = {
         selectionchange_handlers: this.handleSelectionChange.bind(this),
         selection_leave_handlers: () => this.closeToolbar(),
-        selection_enter_handlers: () => this.updateToolbar(),
-        step_added_handlers: () => this.updateToolbar(),
+        selection_enter_handlers: () => this._updateToolbar(),
+        step_added_handlers: () => {
+            if (!this.state.closedByEscape) {
+                this.updateToolbar();
+            }
+        },
         user_commands: {
             id: "expandToolbar",
             run: () => {
@@ -213,7 +217,7 @@ export class ToolbarPlugin extends Plugin {
                 closeOnPointerdown: false,
             });
         }
-        this.state = reactive({ buttonGroups: [], namespace: undefined });
+        this.state = reactive({ buttonGroups: [], namespace: undefined, closedByEscape: false });
 
         this.onSelectionChangeActive = true;
         this.debouncedUpdateToolbar = debounce(this._updateToolbar, DELAY_TOOLBAR_OPEN);
@@ -257,10 +261,23 @@ export class ToolbarPlugin extends Plugin {
                 if (ev.key?.startsWith("Arrow")) {
                     this.closeToolbar(this.dependencies.selection.getSelectionData());
                     this.onSelectionChangeActive = false;
+                } else if (
+                    this.overlay.isOpen &&
+                    !document.querySelector(".o-we-toolbar-dropdown")
+                ) {
+                    if (ev.key === "Tab") {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        document.querySelector(".o-we-toolbar[data-namespace] button")?.focus();
+                    } else if (ev.key === "Escape") {
+                        ev.stopPropagation();
+                        this.closeToolbar();
+                        this.state.closedByEscape = true;
+                    }
                 }
             });
             this.addDomListener(this.editable, "keyup", (ev) => {
-                if (ev.key?.startsWith("Arrow")) {
+                if (ev.key?.startsWith("Arrow") || (ev.key === "a" && ev.ctrlKey)) {
                     this.onSelectionChangeActive = true;
                     this.debouncedUpdateToolbar();
                 }
@@ -271,6 +288,7 @@ export class ToolbarPlugin extends Plugin {
             class: "shadow rounded my-2",
             getSelection: () => this.dependencies.selection.getSelectionData(),
             focusEditable: () => this.dependencies.selection.focusEditable(),
+            closeToolbar: () => this.closeToolbar(),
             state: this.state,
         };
     }
@@ -348,7 +366,7 @@ export class ToolbarPlugin extends Plugin {
     }
 
     handleSelectionChange(selectionData) {
-        if (this.onSelectionChangeActive) {
+        if (this.onSelectionChangeActive && !this.state.closedByEscape) {
             this.updateToolbar(selectionData);
         }
     }
@@ -401,6 +419,7 @@ export class ToolbarPlugin extends Plugin {
             // Do not reposition the toolbar if it's already open.
             if (!this.overlay.isOpen) {
                 this.overlay.open({ props: this.toolbarProps });
+                this.state.closedByEscape = false;
             }
             this.updateButtonsStates(selectionData.editableSelection, filteredtargetedNodes);
         } else {

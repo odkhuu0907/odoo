@@ -1,7 +1,12 @@
 import { describe, expect, test, before } from "@odoo/hoot";
 import { setupEditor, testEditor } from "../_helpers/editor";
 import { unformat } from "../_helpers/format";
-import { bold, deleteBackward, keydownShiftTab } from "../_helpers/user_actions";
+import {
+    bold,
+    deleteBackward,
+    keydownShiftTab,
+    keydownShiftTabAfterEscape,
+} from "../_helpers/user_actions";
 import { getContent } from "../_helpers/selection";
 
 before(
@@ -24,7 +29,7 @@ describe("Regular list", () => {
                             </ul>
                         </li>
                     </ul>`),
-            stepFunction: keydownShiftTab,
+            stepFunction: keydownShiftTabAfterEscape,
             contentAfter: unformat(`
                     <ul>
                         <li>a[b]c</li>
@@ -44,7 +49,7 @@ describe("Checklist", () => {
                             </ul>
                         </li>
                     </ul>`),
-            stepFunction: keydownShiftTab,
+            stepFunction: keydownShiftTabAfterEscape,
             contentAfter: unformat(`
                 <ul class="o_checklist">
                     <li class="o_checked">a[b]c</li>
@@ -62,7 +67,7 @@ describe("Checklist", () => {
                             </ul>
                         </li>
                     </ul>`),
-            stepFunction: keydownShiftTab,
+            stepFunction: keydownShiftTabAfterEscape,
             contentAfter: unformat(`
                     <ul class="o_checklist">
                         <li>a[b]c</li>
@@ -80,7 +85,7 @@ describe("Checklist", () => {
                             </ul>
                         </li>
                     </ul>`),
-            stepFunction: keydownShiftTab,
+            stepFunction: keydownShiftTabAfterEscape,
             contentAfter: unformat(`
                     <ul class="o_checklist">
                         <li><p>abc</p></li>
@@ -99,7 +104,7 @@ describe("Checklist", () => {
                             </ul>
                         </li>
                     </ul>`),
-            stepFunction: keydownShiftTab,
+            stepFunction: keydownShiftTabAfterEscape,
             contentAfter: unformat(`
                     <ul class="o_checklist">
                         <li><p>abc</p></li>
@@ -611,7 +616,7 @@ describe("with selection", () => {
                             c
                         </li>
                     </ul>`),
-            stepFunction: keydownShiftTab,
+            stepFunction: keydownShiftTabAfterEscape,
             contentAfter: unformat(`
                     <ul>
                         <li><p>a</p></li>
@@ -649,7 +654,7 @@ describe("with selection", () => {
                                 d
                             </li>
                         </ul>`),
-            stepFunction: keydownShiftTab,
+            stepFunction: keydownShiftTabAfterEscape,
             contentAfter: unformat(`
                     <ul>
                         <li><p>a</p></li>
@@ -685,7 +690,7 @@ describe("with selection", () => {
                         </ul>
                     </li>
                 </ul>`),
-            stepFunction: keydownShiftTab,
+            stepFunction: keydownShiftTabAfterEscape,
             contentAfter: unformat(`
                 <ul>
                     <li><p>[a</p>
@@ -735,7 +740,7 @@ describe("with selection", () => {
                         </li>
                         <li>e</li>
                     </ul>`),
-            stepFunction: keydownShiftTab,
+            stepFunction: keydownShiftTabAfterEscape,
             contentAfter: unformat(`
                     <ul>
                         <li>a</li>
@@ -771,7 +776,7 @@ describe("with selection", () => {
                         </li>
                         <li>e</li>
                     </ul>`),
-            stepFunction: keydownShiftTab,
+            stepFunction: keydownShiftTabAfterEscape,
             contentAfter: unformat(`
                     <ul>
                         <li>
@@ -814,7 +819,7 @@ describe("with selection", () => {
                         </li>
                         <li>i</li>
                     </ul>`),
-            stepFunction: keydownShiftTab,
+            stepFunction: keydownShiftTabAfterEscape,
             contentAfter: unformat(`
                     <ul>
                         <li>a</li>
@@ -851,7 +856,7 @@ describe("with selection", () => {
                     <li>a</li>
                 </ul>
                 <p>after]</p>`),
-            stepFunction: keydownShiftTab,
+            stepFunction: keydownShiftTabAfterEscape,
             contentAfter: unformat(`
                 <p>[before</p>
                 <ul>
@@ -889,7 +894,7 @@ describe("with selection", () => {
                         </tbody>
                     </table>
                 `),
-            stepFunction: (editor) => keydownShiftTab(editor),
+            stepFunction: (editor) => keydownShiftTabAfterEscape(editor),
             contentAfter: unformat(`
                     <table>
                         <tbody>

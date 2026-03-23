@@ -3,7 +3,13 @@ import { click, manuallyDispatchProgrammaticEvent, press, waitFor } from "@odoo/
 import { animationFrame } from "@odoo/hoot-mock";
 import { setupEditor } from "./_helpers/editor";
 import { getContent, setSelection } from "./_helpers/selection";
-import { insertLineBreak, insertText, keydownShiftTab, keydownTab } from "./_helpers/user_actions";
+import {
+    insertLineBreak,
+    insertText,
+    keydownShiftTab,
+    keydownTab,
+    keydownTabAfterEscape,
+} from "./_helpers/user_actions";
 import { loader } from "@web/core/emoji_picker/emoji_picker";
 import { execCommand } from "./_helpers/userCommands";
 import { unformat } from "./_helpers/format";
@@ -381,7 +387,7 @@ test("Monospace banner should unindent on shift+tab", async () => {
     const tabZws = `${tab}\u200b`;
     const { el, editor } = await setupEditor(wrap(["[a() {", `${tab}x = 1;`, "}]"]));
     expect(unformat(getContent(el))).toBe(unformat(wrap(["[a() {", `${tab}x = 1;`, "}]"])));
-    await keydownTab(editor);
+    await keydownTabAfterEscape(editor);
     expect(unformat(getContent(el))).toBe(
         unformat(wrap([`${tabZws}[a() {`, `${tabZws}${tab}x = 1;`, `${tabZws}}]`]))
     );

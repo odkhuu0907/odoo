@@ -193,6 +193,7 @@ export class Builder extends Component {
                 baseContainers: ["P"],
                 cleanEmptyStructuralContainers: false,
                 isEditableRTL: false,
+                maxFontSize: 400,
             },
             this.env.services
         );

@@ -2,6 +2,7 @@ import { describe, test } from "@odoo/hoot";
 import { press } from "@odoo/hoot-dom";
 import { testEditor } from "../_helpers/editor";
 import { unformat } from "../_helpers/format";
+import { keydownShiftTabAfterEscape, keydownTabAfterEscape } from "../_helpers/user_actions";
 
 describe("move selection with tab/shift+tab", () => {
     describe("tab", () => {
@@ -160,7 +161,7 @@ describe("move selection with tab/shift+tab", () => {
                         </tbody>
                     </table>
                 `),
-                stepFunction: async () => press("Tab"),
+                stepFunction: keydownTabAfterEscape,
                 contentAfter: unformat(`
                     <table>
                         <tbody>
@@ -259,7 +260,7 @@ describe("move selection with tab/shift+tab", () => {
                         </tbody>
                     </table>
                 `),
-                stepFunction: async () => press(["Shift", "Tab"]),
+                stepFunction: keydownShiftTabAfterEscape,
                 contentAfter: unformat(`
                     <table>
                         <tbody>
@@ -289,7 +290,7 @@ describe("move selection with tab/shift+tab", () => {
                         </tbody>
                     </table>
                 `),
-                stepFunction: async () => press(["Shift", "Tab"]),
+                stepFunction: keydownShiftTabAfterEscape,
                 contentAfter: unformat(`
                     <table>
                         <tbody>
